@@ -1,4 +1,24 @@
-# Phase 1A · Pace English
+# Project progress
+
+[Project plan and working agreement](../EdTech_Product_Analytics_Project_Plan.md) · Add new sections only at the owner's request.
+
+## Historical EdNet dashboard
+
+All four KT archives and Contents passed ZIP integrity checks. The local
+`dashboard.html` uses **297,915 KT4 learners and 131,441,538 events**.
+The learning tab separately benchmarks **95,293,926 KT1 responses**.
+KT2 and KT3 overlap with KT4 and are excluded from totals.
+
+- **Behavior and funnel** — DAU, activation, practice depth, engagement, friction, retention, cohorts and device segments.
+- **Learning** — adoption, resource journeys, media playback, revisions and accuracy by question part.
+- **Monetization** — observed conversion, repeat purchases, refund matching and coupon use.
+
+Prior checks passed with `python3 -B test_metrics.py` and `node test_dashboard.js`
+across three tabs and four device filters. Dates are shifted. First activity
+stands in for signup. Missing prices and transaction IDs limit revenue
+and refund analysis. Recorded entries cannot establish abandonment.
+
+## Phase 1A · Pace English
 
 Goal: trace a choice on the learner home page to a persistent local event.
 Start with `sh learner/run.sh`, then open http://127.0.0.1:8765/.
@@ -20,7 +40,7 @@ returned the page and four profiles. Browser refresh still needs manual review.
 
 Use fictional names. Personas are labels without seeded histories, real
 authentication or paid entitlements. No EdNet data or dashboard writes.
-Next proposed slice 1B: one original bundle, edits, submission and event checks.
+See Section 15 of the plan for the next decision.
 
 ## Event schema v2
 
