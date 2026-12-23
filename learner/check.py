@@ -15,10 +15,17 @@ with app.connect() as db:
             start=app.Action(user_id=a,session_id=session,event_id=session)
             assert len(app.record(start))==1
             for mode in ['diagnosis','sprint']:
-                action=app.Action(user_id=a,session_id=session,event_id=uuid4(),mode=mode)
+                action=app.Action(user_id=a,session_id=session,event_id=uuid4(),source=mode)
                 app.record(action)
                 app.record(action)
-            assert [e['source'] for e in app.record(start)]==['sprint','diagnosis',None]
+            events=app.record(start)
+            assert list(events[0])[:7]==['timestamp','action_type','item_id','cursor_time','source','user_answer','platform']
+            for e in events:
+                assert isinstance(e['timestamp'],int) and e['timestamp']==int(e['received_at_utc'].timestamp()*1000)
+                assert e['schema_version']==2 and e['platform']=='web'
+                assert all(e[k] is None for k in ['item_id','user_answer','cursor_time','attempt_id'])
+            assert [e['action_type'] for e in events]==['mode_selected','mode_selected','session_start']
+            assert [e['source'] for e in events]==['sprint','diagnosis',None]
             try:
                 app.record(start.model_copy(update={'user_id':b}))
             except app.HTTPException as error:

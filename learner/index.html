@@ -36,7 +36,7 @@ async function run(task){
  finally{controls.forEach(el=>el.disabled=false)}
 }
 async function openSession(user_id,session_id=crypto.randomUUID(),mode=null){
- const events=await api('/events',{user_id,session_id,event_id:mode?crypto.randomUUID():session_id,mode});
+ const events=await api('/events',{user_id,session_id,event_id:mode?crypto.randomUUID():session_id,source:mode});
  session={user_id,session_id};
  sessionStorage.pace=JSON.stringify(session);localStorage.paceUser=user_id;
  const user=users.find(u=>u.user_id===user_id);
@@ -51,7 +51,7 @@ async function openSession(user_id,session_id=crypto.randomUUID(),mode=null){
  $('#sid').textContent='Session '+session_id+' · Latest 20 events, newest first';
  $('#log').replaceChildren(...events.map(e=>{
  const row=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre');
- title.textContent=new Date(e.occurred_at_utc).toLocaleTimeString()+'   ·   '+e.event_type+(e.source?'   /   '+e.source:'');
+ title.textContent=new Date(e.timestamp).toLocaleTimeString()+'   ·   '+e.action_type+(e.source?'   /   '+e.source:'');
  body.textContent=JSON.stringify(e,null,2);row.append(title,body);return row
  }))
 }

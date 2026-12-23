@@ -21,3 +21,16 @@ returned the page and four profiles. Browser refresh still needs manual review.
 Use fictional names. Personas are labels without seeded histories, real
 authentication or paid entitlements. No EdNet data or dashboard writes.
 Next proposed slice 1B: one original bundle, edits, submission and event checks.
+
+## Event schema v2
+
+PostgreSQL and the event inspector use KT4 names directly. The API returns
+timestamp (Unix milliseconds), action_type, item_id, cursor_time, source,
+user_answer and platform first. Local IDs, sequence, origin, schema version
+and full-precision receipt time remain available. Session and mode events
+are app-specific. Inapplicable fields remain NULL. No historical rows were
+imported. Refresh previously open tabs to load the updated inspector.
+
+The v1 migration verified 10 existing events before committing. Running
+schema.sql twice preserved them. The rollback checks cover fresh tables,
+event names, timestamp units, retries and session isolation.
