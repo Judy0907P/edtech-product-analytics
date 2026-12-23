@@ -1,5 +1,24 @@
+# Local data, generated reports and database exports
 /data/
 /dashboard.html
+*.zip
+*.part
+*.dump
+*.sql.gz
+*.sqlite*
+*.log
 
-/.venv/
+# Local environments and secrets
+.env
+.env.*
+!.env.example
+.venv/
+node_modules/
+*.pem
+*.key
+
+# Tooling and OS files
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store

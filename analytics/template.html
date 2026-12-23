@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EdNet | Product analytics</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172b43;font:14px/1.5 system-ui;font-variant-numeric:tabular-nums;--accent:#087c70;--soft:#e2f6ef}main,header>div,nav,footer{max-width:1330px;margin:auto;padding:0 4%}
+header{background:#11273e;color:white}header>div,.line,.hero{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header>div{padding-block:19px}header b{font-size:19px}header i{color:#63e2c2;font-style:normal}header span{color:#bdcfe0;font-size:13px}
+nav{display:flex;gap:30px;overflow:auto}button,select{cursor:pointer;font:inherit;color:inherit;border-radius:8px;border:1px solid #dbe2ec;padding:8px 12px;background:white}nav button{border:0;border-bottom:3px solid transparent;background:transparent;color:#516178;font-weight:600;white-space:nowrap;border-radius:0;padding:15px 0}nav button[aria-pressed=true]{color:#fff;border-color:#65e0bf}header nav button{color:#b6c7d8}button:hover{color:var(--accent)}nav button:hover{color:white}
+.hero{margin:26px 0 20px}h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:17px;letter-spacing:-.35px}small,p,footer,label{font-size:13px;color:#566a81}select{color:#172b43;margin-left:6px}
+section,.cards{display:grid;gap:18px;margin-bottom:18px;grid-template-columns:repeat(2,minmax(0,1fr))}.cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+article,details{background:#fff;border:1px solid #e0e6ee;border-radius:15px;padding:21px;min-width:0;box-shadow:0 2px 4px #132f4803}.wide{grid-column:1/-1}
+.cards article:first-child{background:var(--accent);color:white}.cards article:first-child small{color:white;opacity:.88}strong{display:block;font-size:clamp(24px,2.4vw,36px);letter-spacing:-1px;margin:5px 0}.label{font-weight:600}p{margin:4px 0 16px}.bar{margin:13px 0}.track{background:#eef2f7;border-radius:8px;margin-top:5px;height:8px}.fill{background:var(--accent);border-radius:8px;height:100%}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px;text-align:right}th,td{padding:10px 11px;border-bottom:1px solid #edf1f5}th{color:#52657d;font-weight:600;background:#f6f8fb}td:first-child,th:first-child{text-align:left}tr:hover td{box-shadow:inset 0 0 0 999px #12365c08}.hint{color:var(--accent);background:var(--soft);border-radius:9px;padding:12px;margin-top:16px;font-size:13px}
+summary{cursor:pointer;font-weight:600}details p{margin:12px 0 0}footer{padding-block:22px 40px}a{color:inherit}svg{width:100%;display:block}input{width:100%;accent-color:var(--accent)}output{font-weight:650;color:var(--accent)}.chip{font-size:12px;padding:4px 9px;border-radius:6px;background:var(--soft);color:var(--accent)}.heat td{border:3px solid white;border-radius:6px}.heat td[title]{cursor:help}.heat td[title]:hover{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:920px){.cards{grid-template-columns:1fr 1fr}section{grid-template-columns:100%}nav{gap:22px}}@media(max-width:550px){article{padding:14px}.cards,section{gap:10px}h1{font-size:24px}header span{font-size:11px}.cards small{font-size:12px}.line{gap:5px}nav{font-size:13px}}
+</style>
+<header><div><b><i>▥</i> &nbsp; EdNet &nbsp; <span>/ &nbsp; Product analytics</span></b><span>Historical data &nbsp; · &nbsp; Full KT4</span></div>
+<nav aria-label="Analytics sections"><button>User behavior &amp; funnel</button><button>Learning features</button><button>Monetization</button></nav></header>
+<main><div class="hero"><div><h1></h1><small id="scope"></small></div><label>Observed devices<select id="filter"></select></label></div>
+<div id="report"></div>
+<details><summary>Data sources, definitions and limitations</summary>
+<p>KT4 histories are sorted by timestamp within learner. Counts include all events. KT2 and KT3 overlap and are excluded. KT1 is a separate question benchmark. Device segments use every nonblank platform observed over the full history, including later behavior. They cannot identify checkout devices.</p>
+<p>Day 0 starts at first observed activity. Exact Day N means any event between N and N+1 elapsed days, excluding the upper bound. Conversion counts the first observed pay before the window ends. We require the first shifted date plus the entire window to precede the last shifted date. This approximate cutoff cannot guarantee individual follow-up. Activation uses all learners, including short histories.</p>
+<p>Recorded bundle entries all matched submissions. Unobserved abandonment cannot be estimated. An answered bundle has at least one response matched by question and bundle. Accuracy uses the last nonempty selection before submission. Session length sums consecutive event gaps under 30 minutes and includes zero-duration singletons. A long gap or answer change alone cannot establish a problem.</p>
+<p>Events show use, not exposure, learning gains or causality. Payments lack prices and eligibility. Product IDs can recur and are not transaction IDs. All device and cohort comparisons are descriptive.</p></details></main>
+<footer><a href="https://github.com/riiid/ednet">EdNet</a> · Choi et al., Riiid · <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a> · Local aggregates</footer>
+<script>
+const groups=DATA_HERE;
+const ref=groups.reference;delete groups.reference;
+const $=s=>document.querySelector(s), picker=$('#filter'), tabs=[...document.querySelectorAll('nav button')];
+const fmt=n=>Math.round(n).toLocaleString('en-US'), pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'—', avg=(a,b)=>b?(a/b).toFixed(1):'—';
+const card=(a,b,d)=>`<article><div class="label">${a}</div><strong>${b}</strong><small>${d}</small></article>`;
+const panel=(a,b,d,w=false)=>`<article class="${w?'wide':''}"><h2>${a}</h2><p>${b}</p>${d}</article>`;
+const note=s=>`<div class="hint">${s}</div>`;
+const table=(headers,rows)=>'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const bar=(label,n,d,detail=fmt(n)+' · '+pct(n,d))=>`<div class="bar"><div class="line"><span>${label}</span><b>${detail}</b></div><div class="track"><div class="fill" style="width:${d?100*n/d:0}%"></div></div></div>`;
+const windows=[1,3,7,14,30,60,90], windowBars=(c,k)=>windows.map(n=>bar(k==='p'?'Within '+n+'d':'Day '+n,c[k+n],c[k+n+'N'],fmt(c[k+n])+' / '+fmt(c[k+n+'N'])+' · '+pct(c[k+n],c[k+n+'N']))).join('');
+const rank=(c,prefix)=>Object.keys(c).filter(k=>k.startsWith(prefix+':')).sort((a,b)=>c[b]-c[a]);
+const distribution=(c,labels,prefix,d)=>labels.map((label,i)=>bar(label,c[prefix+i],d)).join('');
+function cohorts(c,k){
+ let rows=Object.entries(c.months).map(([month,m])=>[month,fmt(m.users),...windows.map(n=>{
+ let num=m[k+n]||0,den=m[k+n+'N']||0;
+ return den?`<span title="${fmt(num)} of ${fmt(den)}" style="display:block;background:color-mix(in srgb,var(--accent) ${Math.min(46,260*num/den)}%,white);padding:6px;border-radius:5px">${pct(num,den)}</span>`:'—'
+ })]);
+ return panel(k==='d'?'Retention by first activity month':'Purchase conversion by first activity month','Shifted months · hover a cell for its numerator and eligible base. A dash means no eligible learners. Darker cells indicate higher rates.',table(['Cohort','Learners',...windows.map(n=>(k==='d'?'Day ':'By day ')+n)],rows),true)
+}
+function activity(c){
+ const daily=c.daily.slice(1,-1), peak=Math.max(...daily), date=i=>new Date((c.start+i+1)*86400000).toISOString().slice(0,10);
+ const points=daily.map((v,i)=>[i*600/(daily.length-1),164-158*v/(peak||1)].join(',')).join(' ');
+ return panel('Daily active users','Unique learners with any event · shifted UTC dates, excluding first and last days.',
+ `<div class="line"><b>Peak &nbsp; ${fmt(peak)}</b><output></output></div>
+ <svg id="chart" viewBox="0 0 600 170" aria-label="Daily active learners"><path d="M0 41H600M0 82H600M0 123H600" stroke="#dce5e7" stroke-dasharray="4 4"/><polygon points="0,164 ${points} 600,164" fill="#d7f3ec"/><polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="2"/><path id="cursor" stroke="#172b43" stroke-dasharray="3 3"/></svg>
+ <input type="range" aria-label="Inspect day" min="0" max="${daily.length-1}" value="${daily.indexOf(peak)}"><div class="line"><small>${date(0)}</small><small>${date(daily.length-1)}</small></div>`+note('Dates are privacy-shifted. Coverage thins at the end, so the drop cannot establish churn.'))
+}
+function inspect(c){
+ const slider=$('input'), chart=$('#chart');
+ slider.oninput=()=>{
+ const i=+slider.value,x=i*600/slider.max;
+ $('#cursor').setAttribute('d','M'+x+' 0v164');
+ $('output').textContent=new Date((c.start+i+1)*86400000).toISOString().slice(0,10)+' · '+fmt(c.daily[i+1])+' active';
+ };
+ chart.onpointermove=e=>{slider.value=Math.round((e.clientX-chart.getBoundingClientRect().left)/chart.clientWidth*slider.max);slider.oninput()};
+ slider.oninput();
+}
+function segments(){
+ return panel('Device segments','All groups shown for comparison · device history may reflect engagement as well as device preference.',
+ table(['Device history','Learners','Activation','Sessions / user','Active days / user','Day 7','Accuracy','Payer share'],Object.entries(groups).map(([name,g])=>[name,fmt(g.users),pct(g.activated,g.users),avg(g.sessions,g.users),avg(g.activeDays,g.users),pct(g.d7,g.d7N),pct(g.correct,g.graded),pct(g.u_pay,g.users)])),true)
+}
+function behavior(c){
+ const daily=c.daily.slice(1,-1);
+ const steps=[['First activity',c.users],['Entered practice',c.u_starts],['Submitted with an answer',c.u_answered],['Second answered bundle',c.second],['Fifth answered bundle',c.five]];
+ return '<div class="cards">'+card('Average DAU',fmt(daily.reduce((a,b)=>a+b,0)/daily.length),'Shifted dates · any event')+
+ card('24h activation',pct(c.activated,c.users),fmt(c.activated)+' submitted with an answer')+
+ card('Day 7 retention',pct(c.d7,c.d7N),fmt(c.d7)+' returned on day 7')+
+ card('Sessions per learner',avg(c.sessions,c.users),fmt(c.sessions)+' total sessions')+'</div><section>'+
+ activity(c)+panel('Practice funnel','Distinct learners reaching each milestone in order, over their full history.',
+ steps.map(([label,n],i)=>bar(label,n,c.users,fmt(n)+' · '+pct(n,c.users))).join('')+note('Activation requires an answered submission within 24 hours of first activity. The funnel has no time limit.'))+
+ panel('Exact-day retention','Returned / eligible learners · 24-hour windows from first activity.',windowBars(c,'d'))+
+ panel('Engagement frequency','Unique shifted dates with activity per learner.',distribution(c,['1 day','2–3 days','4–7 days','8–14 days','15–30 days','31+ days'],'days',c.users)+note(avg(c.session_ms,c.sessions*60000)+' min average session span · '+avg(c.events,c.sessions)+' events per session · 30 min idle cutoff'))+
+ cohorts(c,'d')+panel('Practice depth','Answered bundles per learner, including repeat attempts.',distribution(c,['None','1 bundle','2–5','6–20','21–100','101+'],'depth',c.users))+
+ panel('Potential friction','Behavioral signals only. Timing includes idle time and varies by bundle size.',
+ table(['Signal','Count','Share'],[['No matched answer',c.completed-c.answered,c.completed],['Under 5 seconds',c.fast,c.completed],['At least 2 minutes',c.slow,c.completed],['Learners changing answers',c.u_changes,c.users]].map(([l,n,d])=>[l,fmt(n),pct(n,d)]))+
+ note('First three rows use submitted bundles. Every logged entry has a submission, so these data cannot establish an abandonment rate.'))+segments()+'</section>'
+}
+function learning(c){
+ const features=[['Audio play','play_audio'],['Eliminate choice','erase_choice'],['Explanation','explanation'],['Video play','play_video'],['Lecture','lecture'],['Restore choice','undo_erase_choice']];
+ const parts=[1,2,3,4,5,6,7], paths=rank(c,'path'),sessions=paths.reduce((a,k)=>a+c[k],0);
+ return '<div class="cards">'+card('Answer accuracy',pct(c.correct,c.graded),fmt(c.graded)+' graded answers')+card('Explanation reach',pct(c.u_explanation,c.users),fmt(c.u_explanation)+' learners')+
+ card('Lecture reach',pct(c.u_lecture,c.users),fmt(c.lecture)+' opens')+card('Video near-end',pct(c.nearEnd,c.videoPairs),fmt(c.videoPairs)+' learner–video pairs')+'</div><section>'+
+ panel('Feature adoption','Distinct learners and share of the selected population.',features.map(([l,k])=>bar(l,c['u_'+k],c.users)).join(''))+
+ panel('Study modes','Bundle entries by source · repeated entries count.',rank(c,'mode').map(k=>bar(k.slice(5).replaceAll('_',' '),c[k],c.starts)).join(''))+
+ panel('First learning journeys','Top first three resource opens across recorded history. Share of all selected learners, including shorter journeys.',table(['Journey','Learners','Share'],rank(c,'journey').slice(0,7).map(k=>[k.slice(8),fmt(c[k]),pct(c[k],c.users)])))+
+ panel('Within-session transitions','Adjacent resource opens within a session. Repeated opens count. Share of all transitions.',table(['From → to','Transitions','Share'],paths.map(k=>[k.slice(5),fmt(c[k]),pct(c[k],sessions)])))+
+ panel('Multimedia behavior','Events and unique learners. Plays can include resumes.',table(['Action','Learners','Events','Per user¹'],[['Audio play','play_audio'],['Audio pause','pause_audio'],['Video play','play_video'],['Video pause','pause_video']].map(([label,k])=>[label,fmt(c['u_'+k]),fmt(c[k]),avg(c[k],c['u_'+k])]))+
+ note('¹ Among users of that action. '+fmt(c.nearEnd)+' learner–video pairs reached a recorded play or pause position ≥90% of known duration. Positions above 105% are excluded. Seeking can skip content.'))+
+ panel('Answer revisions','Changes within a question attempt · intermediate choices count here only.',bar('Incorrect → correct',c.toRight,c.changes)+bar('Correct → incorrect',c.toWrong,c.changes)+bar('Incorrect → incorrect',c.changes-c.toRight-c.toWrong,c.changes)+note(fmt(c.changes)+' revisions across '+fmt(c.u_changes)+' learners. Changes can reflect guessing or reconsideration.'))+
+ panel('Performance by question part','KT4 uses selected learners. The full KT1 benchmark stays fixed across filters and overlaps with KT4. Differences reflect population and recording differences.',
+ table(['Part','KT4 answers','KT4 accuracy','KT1 learners','KT1 answers','KT1 accuracy','KT1 ≥60s'],parts.map(i=>['Part '+i,fmt(c['part'+i]),pct(c['right'+i],c['part'+i]),fmt(ref['users'+i]),fmt(ref['answers'+i]),pct(ref['correct'+i],ref['answers'+i]),pct(ref['slow'+i],ref['timed'+i])]))+
+ note('KT1 · '+fmt(ref.files)+' files · '+fmt(ref.rows)+' response rows. Duration uses positive elapsed times only. Questions in a bundle can share duration.'),true)+'</section>'
+}
+function commerce(c){
+ const items=rank(c,'pay');
+ return '<div class="cards">'+card('30-day conversion',pct(c.p30,c.p30N),fmt(c.p30)+' observed payers')+
+ card('Payer share',pct(c.u_pay,c.users),fmt(c.u_pay)+' ever observed paying')+
+ card('Repeat purchase',pct(c.repeat,c.u_pay),fmt(c.repeat)+' repeat payers')+
+ card('Refund / pay events',pct(c.refund,c.pay),fmt(c.refund)+' refunds · '+fmt(c.pay)+' payments')+'</div><section>'+
+ panel('Cumulative purchase conversion','First observed pay / eligible learners. Each window has its own follow-up cutoff.',windowBars(c,'p'))+
+ panel('Time to first payment','Share of observed payers by elapsed time from first event.',distribution(c,['Under 1 hour','1 hour to <1 day','1 to <7 days','7 to <30 days','30 days or more'],'lag',c.u_pay)+note('First activity may itself be a payment. No verified signup, trial exposure or price data are available.'))+
+ cohorts(c,'p')+
+ panel('Purchase frequency','Payment events per observed payer.',bar('One payment',c.u_pay-c.repeat,c.u_pay)+bar('Two payments',c.repeat-c.threePay,c.u_pay)+bar('Three or more',c.threePay,c.u_pay)+note('Average active days · '+avg(c.buyerDays,c.u_pay)+' for payers and '+avg(c.activeDays-c.buyerDays,c.users-c.u_pay)+' for others. Longer histories allow more time to purchase.'))+
+ panel('Refund behavior','Event ratios and learner rates have different denominators.',table(['Measure','Count','Share'],[
+ ['Payers with any refund',c.buyerRefund,c.u_pay],['Refunds with a prior match',c.linked,c.refund],['Within 7 days of match',c.quick,c.linked],['Unmatched refunds',c.refund-c.linked,c.refund]].map(([l,n,d])=>[l,fmt(n),pct(n,d)]))+note('Approximate match to latest prior payment for the same learner and item, cleared after a refund. Timing uses matched refunds only.'))+
+ panel('Most purchased items','Top ten by pay events. Refunds use the same item ID, without requiring a matched payment.',table(['Item','Buyers','Payments','Refunds','Refund / pay'],items.slice(0,10).map(k=>{let id=k.slice(4),r=c['refund:'+id];return [id,fmt(c['u_'+k]),fmt(c[k]),fmt(r),pct(r,c[k])]})))+
+ panel('Coupon adoption','Enrollment and payment overlap across full observed histories.',bar('Learners enrolling',c.u_enroll_coupon,c.users)+bar('Payer share · enrolled',c.buyerCoupon,c.u_enroll_coupon)+bar('Payer share · others',c.u_pay-c.buyerCoupon,c.users-c.u_enroll_coupon)+note(fmt(c.enroll_coupon)+' enrollment events. Payments may precede enrollment. These rates cannot establish coupon effectiveness.'))+segments()+'</section>'
+}
+let current=0;
+function render(){
+ const c=new Proxy(groups[picker.value],{get:(obj,k)=>obj[k]??0});
+ tabs.forEach((t,i)=>t.setAttribute('aria-pressed',i===current));
+ document.body.style.setProperty('--accent',['#08796d','#4852ac','#9b481e'][current]);
+ document.body.style.setProperty('--soft',['#e2f6ef','#eff0ff','#fff2e7'][current]);
+ $('h1').textContent=['User behavior & funnel','Learning feature adoption','Monetization & refunds'][current];
+ $('#scope').textContent=fmt(c.users)+' learners  ·  '+fmt(c.events)+' events  ·  Full observed histories';
+ $('#report').innerHTML=[behavior,learning,commerce][current](c);
+ if(!current)inspect(c)
+}
+for(const name of Object.keys(groups))picker.add(new Option(name,name));
+tabs.forEach((t,i)=>t.onclick=()=>{current=i;render()});
+picker.onchange=render;render();
+</script></html>

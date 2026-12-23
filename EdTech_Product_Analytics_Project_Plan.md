@@ -238,39 +238,20 @@ Candidate directions (examples, not findings):
 - Prefer a modular monolith and explicit service boundaries. Document assumptions, error handling, data retention and access boundaries. Track actual test results and deployment status, not aspirational claims.
 - Portfolio package: README with screenshots, architecture, dataset provenance and limitations; working app; analytics dashboard; metric dictionary; ML notebooks/model card; agent evaluation; improvement case study; CI results and demo instructions.
 
-## 12. Suggested local repository
+## 12. Repository layout
 
-This is a target structure, not an instruction to scaffold everything at once. Start with docs only, add directories when approved.
+Keep runnable code grouped by purpose. Add future components as their milestones are approved.
 
 ```text
-edtech-product-analytics/
-  README.md
-  EdTech_Product_Analytics_Project_Plan.md
-  AGENTS.md                    # optional short collaboration instructions
-  docs/
-    progress.md
-    decisions/
-    event_dictionary.md
-    metrics_dictionary.md
-    product/                   # short PRDs and experiment plans
-  frontend/                    # learner and analyst routes
-  backend/                     # API, domain logic and event recording
-  analytics/
-    ingestion/
-    sql/
-    notebooks/
-    models/
-    agent/
-  tests/
-  data/
-    README.md                  # provenance and download instructions
-    raw/                       # ignored
-    processed/                 # ignored
-    fixtures/                  # small original synthetic fixtures only
-  infra/
-  .github/workflows/
-  .gitignore
-  .env.example
+README.md                                  Local setup and usage
+EdTech_Product_Analytics_Project_Plan.md   Project decisions and working agreement
+docs/progress.md                           Owner-requested summaries
+learner/                                   Pace English UI, API, SQL and local checks
+analytics/                                 Historical metrics, KT1 benchmark and dashboard template
+scripts/                                   EdNet download tools
+tests/                                     Historical metric and dashboard checks
+data/                                      Local archives and aggregates, ignored by Git
+dashboard.html                             Generated report, ignored by Git
 ```
 
 ## 13. Resuming work

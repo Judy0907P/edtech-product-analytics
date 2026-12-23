@@ -13,7 +13,7 @@ KT2 and KT3 overlap with KT4 and are excluded from totals.
 - **Learning** — adoption, resource journeys, media playback, revisions and accuracy by question part.
 - **Monetization** — observed conversion, repeat purchases, refund matching and coupon use.
 
-Prior checks passed with `python3 -B test_metrics.py` and `node test_dashboard.js`
+Prior checks passed with `python3 -B -m unittest discover -s tests` and `node tests/test_dashboard.js`
 across three tabs and four device filters. Dates are shifted. First activity
 stands in for signup. Missing prices and transaction IDs limit revenue
 and refund analysis. Recorded entries cannot establish abandonment.

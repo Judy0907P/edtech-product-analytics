@@ -1,0 +1,59 @@
+# EdTech Product Analytics Lab
+
+How do learners move from a first practice attempt to repeat study and paid access? This portfolio project explores those questions from two angles. A historical dashboard analyzes EdNet activity, and **Pace English** lets you generate and inspect your own local events.
+
+## Explore the historical dashboard
+
+| View | What you can investigate |
+| --- | --- |
+| User behavior and funnel | Daily activity, activation, repeat practice, retention cohorts and device segments |
+| Learning features | Resource journeys, answer revisions, multimedia use and accuracy by question part |
+| Monetization | Time to payment, conversion cohorts, repeat purchases, coupons and refunds |
+
+The dashboard uses 131,441,538 KT4 events from 297,915 learners. A separate KT1 benchmark covers 95,293,926 responses. The levels overlap, so their counts are never added together.
+
+Run from the repository root with Python 3.13. The analytics scripts use the Python standard library. The optional download requires curl, unzip and about 3.5 GB of storage.
+
+```sh
+# Skip this step if you already have the archives.
+sh scripts/download.sh
+
+python3 analytics/benchmark.py
+python3 analytics/build.py
+```
+
+Open the generated `dashboard.html` in a browser. To supply archives manually, put `KT1.zip`, `KT4.zip` and `contents.zip` in `data/`. The full download also includes KT2 and KT3. The partial download in `scripts/sample.sh` is for inspecting source files only.
+
+Dates are privacy-shifted. Retention and conversion use first observed activity as a proxy for signup. Missing prices and transaction IDs limit commercial analysis. These observations cannot establish causal effects.
+
+## Try Pace English
+
+The learner app runs independently of EdNet. Switch fictional profiles, select diagnostic or sprint mode, then expand **Session activity** to inspect stored events. Answering questions is the next planned milestone.
+
+The current setup uses macOS, Python 3.13 and a running PostgreSQL server with a socket in `/tmp`. The local PostgreSQL role needs permission to create the database for initial setup.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r learner/requirements.lock
+createdb -h /tmp pace_learner_lab  # once
+sh learner/run.sh
+```
+
+Open [Pace English](http://127.0.0.1:8765/). The app uses local mock profiles without authentication. Use fictional names and keep it on localhost.
+
+## Check your setup
+
+Run the analytics checks after generating the dashboard. The second command requires Node.js. The learner check uses a rollback-only PostgreSQL transaction.
+
+```sh
+python3 -B -m unittest discover -s tests
+node tests/test_dashboard.js
+.venv/bin/python -B -m learner.check
+```
+
+## Data and project notes
+
+[EdNet](https://github.com/riiid/ednet) by Choi et al. is available under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). See the [research paper](https://arxiv.org/abs/1912.03072). This project computes local aggregates for noncommercial study. Archives, derived reports and local learner records stay outside Git.
+
+- [Project plan and working agreement](EdTech_Product_Analytics_Project_Plan.md)
+- [Progress and test evidence](docs/progress.md)
