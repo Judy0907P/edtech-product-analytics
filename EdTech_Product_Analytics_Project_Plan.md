@@ -1,7 +1,7 @@
 # EdTech Product Analytics Lab
 ## Project plan and working agreement
 
-**Status:** In progress · Historical dashboard available · Pace English through Phase 1E and schema v2
+**Status:** In progress · Historical dashboard available · Pace English through Phase 1F and schema v2
 
 **Purpose:** Guided, incremental portfolio project and learning experience
 
@@ -76,7 +76,7 @@ flowchart TD
   EXP --> L
 ```
 
-Pace English is an original TOEIC-style practice simulator with fictional learner profiles and planned simulated commerce. The current client uses HTML and JavaScript with FastAPI, Psycopg and local PostgreSQL. The separate historical dashboard uses Python and a standalone HTML page. The diagram describes the longer-term target.
+Pace English is an original TOEIC-style practice simulator with fictional learner profiles and simulated commerce. The current client uses HTML and JavaScript with FastAPI, Psycopg and local PostgreSQL. The separate historical dashboard uses Python and a standalone HTML page. The diagram describes the longer-term target.
 
 Options for future slices requiring approval:
 - React + TypeScript (Vite) for learner and analyst views; one frontend initially, separate routes.
@@ -130,7 +130,7 @@ Build a small but coherent original product. Develop functionality and capture e
 The diagnostic, recommendation, review and monetization flows may use simple deterministic rules in the baseline. Do not introduce adaptive ML before baseline behavior is defined. Media can use original or permissively licensed sample assets. Essential features target data-generation equivalence, not exact historical Santa behavior.
 
 ### 1.1 Event contract · approved v2
-Use the original KT4 column names directly in PostgreSQL and API event responses, in this response order: `timestamp` (Unix milliseconds), `action_type`, `item_id`, `cursor_time`, `source`, `user_answer`, `platform`. Keep `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version` and `seq` for local tracking. Leave inapplicable values null. Phase 1A–1E timestamps use server receipt time. `session_start` and `mode_selected` are local actions. Phase 1B uses one original three-question reading bundle in both modes. Log enter and submit against the bundle ID and respond against the question ID for each selection or change. Keep the same attempt ID throughout. Score only the last choice per question and allow one submission once all three questions are answered. Phase 1C reveals results after submission. Explanation visits use `enter` and `quit` with an explanation ID and the submitted attempt ID. Retrying starts the full bundle with a fresh attempt ID linked by `retry_of`. Both explanation and retry events use `source=review`. Phase 1D records lecture `enter`, `play_video`, `pause_video` and `quit` against lecture IDs with `source=archive`. Listening uses `play_audio` and `pause_audio` on bundle b2 with its attempt and sprint or review source. Only playback events carry `cursor_time` in milliseconds. Phase 1E records `erase_choice` and `undo_erase_choice` with the question ID, affected letter in `user_answer`, attempt source and null cursor. Keep these marks in `attempts.eliminated` independently of the graded selections. Define mappings before adding further actions or exporting KT-style data. Never fabricate local fields for historical imports.
+Use the original KT4 column names directly in PostgreSQL and API event responses, in this response order: `timestamp` (Unix milliseconds), `action_type`, `item_id`, `cursor_time`, `source`, `user_answer`, `platform`. Keep `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version` and `seq` for local tracking. Leave inapplicable values null. Phase 1A–1F timestamps use server receipt time. `session_start` and `mode_selected` are local actions. Phase 1B uses one original three-question reading bundle in both modes. Log enter and submit against the bundle ID and respond against the question ID for each selection or change. Keep the same attempt ID throughout. Score only the last choice per question and allow one submission once all three questions are answered. Phase 1C reveals results after submission. Explanation visits use `enter` and `quit` with an explanation ID and the submitted attempt ID. Retrying starts the full bundle with a fresh attempt ID linked by `retry_of`. Both explanation and retry events use `source=review`. Phase 1D records lecture `enter`, `play_video`, `pause_video` and `quit` against lecture IDs with `source=archive`. Listening uses `play_audio` and `pause_audio` on bundle b2 with its attempt and sprint or review source. Only playback events carry `cursor_time` in milliseconds. Phase 1E records `erase_choice` and `undo_erase_choice` with the question ID, affected letter in `user_answer`, attempt source and null cursor. Keep these marks in `attempts.eliminated` independently of the graded selections. Phase 1F records `pay` and `refund` on pass IDs and `enroll_coupon` on a coupon ID. Commercial rows have null platform, source, cursor, answer and attempt, matching inspected KT4 examples. Each successful transition and its local ledger row commit together. Define mappings before adding further actions or exporting KT-style data. Never fabricate local fields for historical imports.
 
 Keep transactional truth (users, items, bundles, attempts, answers, resources, entitlements, mock transactions) distinct from behavioral event logs. Server-authoritative submission and purchase/refund events should be coupled to the successful transaction; client telemetry captures interaction details. Use idempotency keys and validation; events retain original timestamps with ordering and late-event policies. Avoid storing unnecessary keystrokes or sensitive data. Define a sessionization policy separately from a bundle attempt (a bundle solving ID is not automatically a browsing session).
 
@@ -140,6 +140,13 @@ open bundle b_demo -> choose q_demo=A -> choose q_demo=C -> submit bundle
 -> open explanation -> close explanation -> open lecture -> play -> pause
 ```
 Check that the final submitted answer is C, that the attempt count is one, and that an intermediate choice is not a second completed question.
+
+### Phase 1F · Local subscription rules
+
+- Keep practice and lessons free. Premium unlocks the latest ten submitted scores across a learner’s sessions. Noah has preview access without an artificial purchase.
+- Simulate fixed-term passes of 30 days (`p89`) or 90 days (`p17`). One paid pass can be active at a time. No automatic renewal, real prices, card entry or billing.
+- The local code `PACE7` grants seven days (`c29`) once per free learner. A purchase extends access from the end of an active coupon. Refunds reference a particular active purchase and leave unexpired coupon access intact.
+- These business rules are simulation choices. The IDs and durations correspond to EdNet reference rows. Never combine local transactions with historical totals.
 
 ### 1.2 Generate useful test data
 - Record actual manual local interactions for verification.
@@ -269,7 +276,8 @@ Read this plan and [the progress summary](docs/progress.md), then inspect the cu
 - [x] Phase 1C — question results, mistake filtering, explanation visits and linked retries.
 - [x] Phase 1D — two narrated lectures, a three-question listening exercise and playback tracking.
 - [x] Phase 1E — eliminate and restore answer choices across reading, listening and retry attempts.
-- [ ] Phases 1F–1G — simulated commerce and exports.
+- [x] Phase 1F — simulated pass access, purchases, refunds and coupon redemptions.
+- [ ] Phase 1G — exports, event inspection and reproducible synthetic journeys.
 - [ ] Phase 2 — complete metric documentation, source-specific ingestion and separate local analytics views.
 - [ ] Phase 3: Conduct statistical investigation and evaluate ML baseline/model
 - [ ] Phase 4: Integrate and evaluate AI analyst agent
@@ -278,4 +286,4 @@ Read this plan and [the progress summary](docs/progress.md), then inspect the cu
 
 ## 15. Next decision
 
-Phase 1F awaits owner approval. The proposed next step is simulated free and paid access, pass purchases, refunds and coupon redemption. No real payments. Later slices each require separate approval.
+Phase 1G awaits owner approval. The proposed next step is exporting and validating local journeys with clear source labels, followed by reproducible synthetic test cases.

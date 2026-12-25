@@ -315,3 +315,91 @@ def playback(action: Playback):
                    item_id,cursor_time,source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                    (action.event_id,action.user_id,action.session_id,action.attempt_id,kind,item,pos,source))
         return recent(db,action.session_id)
+
+# Fixed-duration simulations. No billing credentials, amounts or external calls.
+PASS_DAYS = {'p89':30, 'p17':90}
+COUPON = 'PACE7'
+DEMO_PREMIUM = UUID(int=3)  # Noah has a preview without a fabricated payment.
+
+class Commerce(BaseModel):
+    user_id: UUID
+    session_id: UUID
+    event_id: UUID
+    action_type: Literal['pay','refund','enroll_coupon']
+    item_id: Literal['p89','p17','c29']
+    refund_of: UUID | None = None
+    code: str | None = Field(default=None,max_length=32)
+
+def membership_state(db, user_id, session_id):
+    if not db.execute("""SELECT 1 FROM events WHERE session_id=%s AND user_id=%s
+                      AND action_type='session_start'""",(session_id,user_id)).fetchone():
+        raise HTTPException(409,'Start a session for this learner first.')
+    ledger = db.execute("""SELECT t.*, r.transaction_id IS NOT NULL AS refunded,
+                           COALESCE(t.expires_at>now() AND r.transaction_id IS NULL,false) AS active
+                           FROM pass_transactions t LEFT JOIN pass_transactions r
+                             ON r.refund_of=t.transaction_id
+                           WHERE t.user_id=%s ORDER BY t.created_at DESC""",(user_id,)).fetchall()
+    paid = next((t for t in ledger if t['active'] and t['action_type']=='pay'),None)
+    coupon = next((t for t in ledger if t['action_type']=='enroll_coupon'),None)
+    preview = user_id==DEMO_PREMIUM
+    premium = bool(preview or paid or (coupon and coupon['active']))
+    # Only return completed practice history when this learner has access.
+    history = None
+    if premium:
+        history = db.execute("""SELECT a.bundle_id,a.source,a.score,e.received_at_utc AS submitted
+            FROM attempts a JOIN events e ON e.attempt_id=a.attempt_id AND e.action_type='submit'
+            WHERE a.user_id=%s AND a.score IS NOT NULL ORDER BY e.seq DESC LIMIT 10""",
+            (user_id,)).fetchall()
+    return dict(preview=preview,premium=premium,paid=paid,coupon=coupon,
+                transactions=ledger,history=history,events=recent(db,session_id))
+
+@app.get('/membership')
+def membership(user_id: UUID, session_id: UUID):
+    with connect() as db:
+        return membership_state(db,user_id,session_id)
+
+@app.post('/membership')
+def transact(action: Commerce):
+    kind,item = action.action_type,action.item_id
+    if (kind=='enroll_coupon') != (item=='c29') or (kind=='refund') != (action.refund_of is not None):
+        raise HTTPException(422,'Invalid product or refund reference.')
+    if kind=='enroll_coupon' and (action.code or '').strip().upper()!=COUPON:
+        raise HTTPException(422,'Invalid demo coupon. Try PACE7.')
+    with connect() as db:
+        # Serialize changes across tabs and sessions for this particular learner.
+        db.execute('SELECT user_id FROM learners WHERE user_id=%s FOR UPDATE',(action.user_id,))
+        state = membership_state(db,action.user_id,action.session_id)
+        old = db.execute("""SELECT e.*,t.refund_of FROM events e
+                          LEFT JOIN pass_transactions t ON t.transaction_id=e.event_id
+                          WHERE e.event_id=%s""",(action.event_id,)).fetchone()
+        if old:
+            if any(old[k]!=v for k,v in action.model_dump(exclude={'code'}).items()):
+                raise HTTPException(409,'Event ID already used.')
+            return state
+        paid,coupon=state['paid'],state['coupon']
+        if state['preview']:
+            raise HTTPException(409,'Use a free learner to simulate a purchase.')
+        days,start=None,None
+        if kind=='refund':
+            if not paid or paid['transaction_id']!=action.refund_of or paid['item_id']!=item:
+                raise HTTPException(409,'That purchase is no longer refundable.')
+        elif kind=='pay':
+            if paid:
+                raise HTTPException(409,'This learner already has a paid pass.')
+            days=PASS_DAYS[item]
+            if coupon and coupon['active']:
+                start=coupon['expires_at']
+        else:
+            if coupon:
+                raise HTTPException(409,'This learner already redeemed PACE7.')
+            if paid:
+                raise HTTPException(409,'Redeem a coupon on a free account.')
+            days=7
+        db.execute("""INSERT INTO events(event_id,user_id,session_id,action_type,item_id,platform)
+                      VALUES (%s,%s,%s,%s,%s,NULL)""",
+                   (action.event_id,action.user_id,action.session_id,kind,item))
+        db.execute("""INSERT INTO pass_transactions
+                      (transaction_id,user_id,action_type,item_id,refund_of,expires_at)
+                      VALUES (%s,%s,%s,%s,%s,COALESCE(%s::timestamptz,now()) + %s::int * interval '24 hours')""",
+                   (action.event_id,action.user_id,kind,item,action.refund_of,start,days))
+        return membership_state(db,action.user_id,action.session_id)

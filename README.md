@@ -57,6 +57,15 @@ Open either 21-second video lesson to study schedule changes or arrival times. U
 
 The original spoken material was generated with Sound. The videos and exercise are served locally from `learner/media/`. Lecture visits use `l1` and `l2`. Audio belongs to the listening bundle `b2`. Expand **Session activity** for play and pause positions in milliseconds. Finishing playback records a pause. Seeking affects the next recorded cursor position. Abrupt tab closure can leave a missing pause or quit. Playback position alone cannot establish time spent watching.
 
+### Simulate Premium access
+
+Open **Free · Explore Premium** on the study home page with Maya, Alex, Sofia or a custom learner. Noah has permanent preview access. The simulation has no prices, payment details, real charges or automatic renewals. All exercises remain free.
+
+1. Submit a practice bundle to create a score. Choose a 30-day or 90-day pass to unlock the last ten submitted scores across sessions.
+2. Select **Simulate full refund** to reverse the active purchase. Free access returns unless an unexpired coupon remains.
+3. On a free profile, redeem **PACE7** once for seven days. A subsequent pass adds time after the coupon period. Refresh the panel to recheck expiration.
+4. Compare **Pass activity** across sessions with **Session activity** for the current session. Successful actions emit `pay`, `refund` or `enroll_coupon`. The product IDs are `p89` (30 days), `p17` (90 days) and `c29` (7 days). Commercial events leave study and device fields empty. Local refund records link back to the specific purchase.
+
 ## Check your setup
 
 Run the analytics checks after generating the dashboard. The second command requires Node.js. The learner check uses a rollback-only PostgreSQL transaction.

@@ -53,6 +53,21 @@ audio{width:100%}
 #choices .removed .option{text-decoration:line-through;background:#f2f4f8;color:#657086;opacity:1;cursor:not-allowed}
 #choices .removed .toggle{background:#e5f6f1;color:#086450;border-color:#a7dbce}
 #choices .toggle:disabled{background:transparent;cursor:default;color:#5144ac;opacity:1;border-color:transparent}
+#membership{border:1px solid #d6d4f9;background:#fbfbff;margin:18px 0}
+#membership summary{font-size:17px;color:#373086}
+.simulation{float:right;border-radius:20px;background:#e5f7f1;color:#076153;padding:4px 10px;font-size:12px}
+#membership p{margin:12px 0}
+#membership .buy{background:#5141cc;color:white;flex:1}
+#membership .buy:hover{background:#392ca8}
+#membership #notice{font-weight:600;color:#4336ac}
+#couponBox{margin-top:18px}
+#voucher{flex:1;min-width:100px;width:auto}
+#membership h3{font-size:17px;margin:12px 0}
+#history,#ledger{font-size:14px;color:#4f5f79}
+.entry,.historyTitle{border-top:1px solid #e2e3f1;padding:9px 0}
+.historyTitle{margin-top:16px}
+#reloadPlan{font-size:13px}
+@media(max-width:500px){.simulation{float:none;display:block;width:fit-content;margin-top:6px}}
 </style>
 <header><nav><b><i>P</i> Pace English</b><div class="row"><select aria-label="Switch learner"></select><button id="add">+ Learner</button></div></nav></header>
 <main><div id="study"><div class="hero">
@@ -61,6 +76,27 @@ audio{width:100%}
 <g transform="rotate(-10 170 110)"><rect x="99" y="44" width="145" height="157" rx="13" fill="#101842"/><rect x="94" y="37" width="145" height="157" rx="13" fill="#9cecd8"/><rect x="103" y="36" width="136" height="151" fill="#fbfaff" rx="9"/><path d="M127 64h61M127 78h87M127 92h77" stroke="#b0abe8" stroke-width="6" stroke-linecap="round"/><path d="M128 131l14 14 30-35" fill="none" stroke="#249581" stroke-width="10" stroke-linecap="round"/></g>
 <g transform="rotate(14 240 110)"><path d="M189 121V88a48 48 0 0 1 96 0v33" fill="none" stroke="#ffce66" stroke-width="15"/><rect x="180" y="99" width="29" height="53" rx="12" fill="#9486ff"/><rect x="265" y="99" width="29" height="53" rx="12" fill="#9486ff"/></g></svg>
 <div><span class="tag">TOEIC PRACTICE &nbsp; / &nbsp; STUDY HOME</span><h1>Hi, <span id="name">learner</span>!</h1><p id="guide">Choose where to begin today.</p></div></div>
+<details id="membership">
+<summary><span id="tier">Membership</span><span class="simulation">Simulation</span></summary>
+<p id="benefit"></p>
+<div id="offers">
+<div class="row">
+<button id="monthly" class="buy">Simulate 30-day pass</button>
+<button id="quarter" class="buy">Simulate 90-day pass</button>
+</div>
+<div id="couponBox">
+<label for="voucher">Try 7 days free with <b>PACE7</b> · once per learner</label>
+<div class="row"><input id="voucher" maxlength="32" placeholder="Demo coupon" autocomplete="off"><button id="redeem">Redeem</button></div>
+</div>
+</div>
+<button id="refund" hidden>Simulate full refund</button>
+<p id="notice" role="status"></p>
+<small>No charges, cards or automatic renewals. All transactions are simulated.</small>
+<div class="row historyTitle"><h3>Practice history</h3><button id="reloadPlan">Refresh</button></div>
+<div id="history"></div>
+<h3>Pass activity</h3>
+<div id="ledger"></div>
+</details>
 <div class="row"><h2>Choose your study mode</h2><button id="restart">New session ↻</button></div>
 <section>
 <article><div class="icon"><svg width="30" height="30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="15" cy="15" r="12"/><circle cx="15" cy="15" r="7"/><circle cx="15" cy="15" r="2"/></svg></div><h3>Diagnostic check</h3><p>Check your reading comprehension with three questions about a workplace email.</p><button data-mode="diagnosis">Choose diagnostic <span>→</span></button></article>
@@ -127,6 +163,63 @@ async function run(task){
  try{await task()}catch(e){statusLine.textContent=e.message;picker.value=session?.user_id||''}
  finally{controls.forEach(el=>el.disabled=false)}
 }
+const products={p89:'30-day pass',p17:'90-day pass',c29:'7-day coupon'};
+const displayDate=value=>new Date(value).toLocaleString();
+let membershipData;
+function historyRow(title,value){
+ const row=document.createElement('div'),label=document.createElement('span'),detail=document.createElement('small');
+ row.className='row entry';label.textContent=title;detail.textContent=value;
+ row.append(label,detail);return row
+}
+function renderMembership(data){
+ membershipData=data;
+ const {paid,coupon,preview,history,transactions}=data;
+ const trial=coupon?.active;
+ $('#tier').textContent=preview?'Premium preview':paid?'Premium · '+products[paid.item_id]:trial?'Premium · Coupon':'Free · Explore Premium';
+ $('#benefit').textContent=preview?'Noah has permanent preview access. Switch to a free learner to try transactions.':
+  paid?'Premium until '+displayDate(paid.expires_at)+'. '+(trial?'Refunding keeps your coupon access until '+displayDate(coupon.expires_at)+'.':'Refunding returns you to Free.'):
+  trial?'Coupon active until '+displayDate(coupon.expires_at)+'. A pass adds time after your coupon ends.':
+  'Unlock your last 10 submitted scores across sessions. Reading, listening and videos stay free.';
+ $('#offers').hidden=preview||!!paid;
+ $('#couponBox').hidden=!!coupon;
+ $('#refund').hidden=!paid;
+ $('#history').replaceChildren();
+ if(!history)$('#history').textContent='Premium feature · Choose a pass or redeem a coupon to see your scores.';
+ else if(!history.length)$('#history').textContent='Submit a practice bundle to see your first score.';
+ else $('#history').replaceChildren(...history.map(h=>historyRow((h.bundle_id==='b2'?'Listening':'Reading')+' · '+h.score+'/3',h.source+' · '+displayDate(h.submitted))));
+ $('#ledger').replaceChildren(...transactions.map(t=>historyRow(
+  ({pay:'Purchase',refund:'Refund',enroll_coupon:'Redemption'})[t.action_type]+' · '+products[t.item_id],
+  (t.refunded?'Refunded · ':!t.active&&t.expires_at?'Expired · ':'')+displayDate(t.created_at))));
+ if(!transactions.length)$('#ledger').textContent='No simulated transactions yet.';
+ activity(data.events);
+}
+async function refreshPlan(){
+ const {user_id,session_id}=session;
+ const data=await api('/membership?'+new URLSearchParams({user_id,session_id}));
+ if(session.session_id===session_id)renderMembership(data)
+}
+async function changePlan(action_type,item_id,extra={}){
+ const {user_id,session_id}=session;
+ $('#notice').textContent='';
+ try{
+  const data=await api('/membership',{action_type,item_id,user_id,session_id,event_id:crypto.randomUUID(),...extra});
+  renderMembership(data);
+  $('#voucher').value='';
+  $('#notice').textContent={pay:'Simulated purchase complete.',refund:'Simulated refund complete.',enroll_coupon:'Coupon redeemed.'}[action_type];
+ }catch(e){
+  $('#notice').textContent=e.message;
+  await refreshPlan()
+ }
+}
+$('#monthly').onclick=()=>run(()=>changePlan('pay','p89'));
+$('#quarter').onclick=()=>run(()=>changePlan('pay','p17'));
+$('#redeem').onclick=()=>run(()=>changePlan('enroll_coupon','c29',{code:$('#voucher').value}));
+$('#refund').onclick=()=>run(()=>{
+ const pass=membershipData.paid;
+ return changePlan('refund',pass.item_id,{refund_of:pass.transaction_id})
+});
+$('#reloadPlan').onclick=()=>run(async()=>{$('#notice').textContent='';await refreshPlan()});
+
 const lessons={
  l1:["Spot a schedule change","When you hear a schedule change, listen for two times. Which one still matters? Our meeting was at ten, but we’ve moved it to eleven. The word “but” signals a change. Cross out ten. Keep eleven."],
  l2:["A quarter of an hour","Here’s a different clue. What does it mean to arrive a quarter of an hour early? A quarter of sixty minutes is fifteen. Start with the time of the event. If the train leaves at eight thirty, arrive at eight fifteen."]
@@ -202,6 +295,13 @@ async function openSession(user_id,session_id=crypto.randomUUID(),mode=null,bund
  });
  statusLine.textContent='Choose a mode to begin a new attempt.';
  activity(events);
+ $('#membership').open=false;
+ $('#notice').textContent='';$('#voucher').value='';
+ $('#membership').hidden=true;
+ if(!mode){
+  await refreshPlan();
+  $('#membership').hidden=false;
+ }
  if(mode){
   index=0;session.attempt_id=crypto.randomUUID();
   await sendAction('enter',bundle);window.scrollTo(0,0);
@@ -327,21 +427,22 @@ async function sendAction(action_type,item_id,user_answer=null){
 $('#prev').onclick=()=>{index--;draw()};
 $('#next').onclick=()=>{index++;draw()};
 $('#submit').onclick=()=>run(()=>sendAction('submit',state.attempt.bundle_id));
-function leave(){
+async function leave(){
  delete session.attempt_id;sessionStorage.pace=JSON.stringify(session);
  $('#study').hidden=false;$('#practice').hidden=true;state=null;
+ await refreshPlan();$('#membership').hidden=false;
  statusLine.textContent='Choose a mode to begin a new attempt.';
 }
-$('#leave').onclick=()=>run(async()=>{await stopRecording();leave()});
-$('#homeBtn').onclick=()=>run(async()=>{await closeExplanation();leave()});
+$('#leave').onclick=()=>run(async()=>{await stopRecording();await leave()});
+$('#homeBtn').onclick=()=>run(async()=>{await closeExplanation();await leave()});
 
 function list(){picker.replaceChildren(...users.map(u=>new Option(u.name+' · '+u.persona,u.user_id)))}
 picker.onchange=()=>run(()=>openSession(picker.value));
 $('#restart').onclick=()=>run(()=>openSession(picker.value));
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>run(()=>openSession(session.user_id,session.session_id,b.dataset.mode)));
 $('#add').onclick=()=>dialog.showModal();$('#cancel').onclick=()=>dialog.close();
-$('form').onsubmit=e=>{e.preventDefault();const name=$('input').value.trim();if(!name)return;
- run(async()=>{const user=await api('/profiles',{name});users.push(user);list();dialog.close();$('input').value='';await openSession(user.user_id)})};
+$('form').onsubmit=e=>{e.preventDefault();const name=$('dialog input').value.trim();if(!name)return;
+ run(async()=>{const user=await api('/profiles',{name});users.push(user);list();dialog.close();$('dialog input').value='';await openSession(user.user_id)})};
 run(async()=>{
  users=await api('/profiles');list();
  const saved=JSON.parse(sessionStorage.pace||'null');

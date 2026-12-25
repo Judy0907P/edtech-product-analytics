@@ -118,9 +118,26 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='attempts'::regclass
                  AND attname='eliminated' AND NOT attisdropped) THEN
     ALTER TABLE attempts ADD COLUMN eliminated jsonb NOT NULL DEFAULT '{}';
+  END IF;
+END $$;
+
+-- KT4 commerce rows have no learning source or device attribution.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='events'::regclass
+                 AND conname='event_context') THEN
+    ALTER TABLE events ALTER COLUMN platform DROP NOT NULL,
+      DROP CONSTRAINT events_check,
+      ADD CONSTRAINT event_context CHECK (
+        (source IS NULL) = (action_type IN ('session_start','pay','refund','enroll_coupon'))
+        AND (platform IS NULL) = (action_type IN ('pay','refund','enroll_coupon'))
+      );
     ALTER TABLE events DROP CONSTRAINT practice_actions,
       ADD CONSTRAINT practice_actions CHECK (
-        (action_type IN ('session_start','mode_selected') AND attempt_id IS NULL
+        (action_type IN ('pay','refund','enroll_coupon') AND attempt_id IS NULL
+          AND user_answer IS NULL AND item_id IS NOT NULL AND
+          CASE WHEN action_type='enroll_coupon' THEN item_id='c29' ELSE item_id IN ('p89','p17') END)
+        OR (action_type IN ('session_start','mode_selected') AND attempt_id IS NULL
          AND item_id IS NULL AND user_answer IS NULL)
         OR (attempt_id IS NULL AND source='archive' AND item_id IS NOT NULL AND item_id LIKE 'l%'
           AND action_type IN ('enter','quit','play_video','pause_video') AND user_answer IS NULL)
@@ -133,3 +150,19 @@ BEGIN
       );
   END IF;
 END $$;
+
+-- Each simulated transaction has exactly one event, written in the same transaction.
+CREATE TABLE IF NOT EXISTS pass_transactions (
+  transaction_id uuid PRIMARY KEY REFERENCES events(event_id),
+  user_id uuid NOT NULL REFERENCES learners,
+  action_type text NOT NULL CHECK (action_type IN ('pay','refund','enroll_coupon')),
+  item_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz,
+  refund_of uuid UNIQUE REFERENCES pass_transactions(transaction_id),
+  CHECK ((action_type='refund') = (refund_of IS NOT NULL)),
+  CHECK ((action_type='refund') = (expires_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS coupon_once ON pass_transactions(user_id,item_id)
+  WHERE action_type='enroll_coupon';
+CREATE INDEX IF NOT EXISTS member_history ON pass_transactions(user_id,created_at);

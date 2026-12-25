@@ -181,4 +181,52 @@ with app.connect() as db:
                 retry=app.practice(action_for('enter',bundle).model_copy(update={'retry_of':parent}))
                 assert retry['attempt']['eliminated']=={}
                 assert app.practice(action_for('erase_choice',q,'b'))['events'][0]['source']=='review'
-print('Reading, listening, media, review and elimination checks passed')
+
+            # Simulated commerce. Use the same session as the completed practice.
+            def commerce(kind,item,**extra):
+                return app.Commerce(user_id=a,session_id=session,event_id=uuid4(),
+                                    action_type=kind,item_id=item,**extra)
+            def denied(request):
+                before=db.execute('SELECT count(*) AS n FROM events').fetchone()
+                try:
+                    app.transact(request)
+                except app.HTTPException as error:
+                    assert error.status_code in (409,422)
+                else:
+                    raise AssertionError('Invalid transaction accepted')
+                assert db.execute('SELECT count(*) AS n FROM events').fetchone()==before
+
+            assert app.membership(a,session)['history'] is None
+            denied(commerce('pay','p89').model_copy(update={'user_id':b}))
+            denied(commerce('enroll_coupon','c29',code='WRONG'))
+            purchase=commerce('pay','p89')
+            first=app.transact(purchase)
+            assert first['premium'] and first['history'] and first['paid']['item_id']=='p89'
+            assert len(app.transact(purchase)['transactions'])==1
+            denied(commerce('pay','p17'))
+            denied(commerce('refund','p17',refund_of=purchase.event_id))
+            denied(commerce('refund','p89',refund_of=uuid4()))
+            denied(commerce('enroll_coupon','c29',code='PACE7'))
+            refund=commerce('refund','p89',refund_of=purchase.event_id)
+            assert not app.transact(refund)['premium']
+            assert len(app.transact(refund)['transactions'])==2
+            denied(commerce('refund','p89',refund_of=purchase.event_id))
+            voucher=commerce('enroll_coupon','c29',code=' pace7 ')
+            trial=app.transact(voucher)
+            assert trial['coupon']['active'] and trial['premium']
+            assert len(app.transact(voucher)['transactions'])==3
+            denied(commerce('enroll_coupon','c29',code='PACE7'))
+            long_pass=commerce('pay','p17')
+            extended=app.transact(long_pass)
+            assert (extended['paid']['expires_at']-trial['coupon']['expires_at']).days==90
+            snapshot=app.transact(commerce('refund','p17',refund_of=long_pass.event_id))
+            assert snapshot['premium'] and not snapshot['paid']
+            assert not app.membership(b,other)['premium']
+            rows=snapshot['events'][:5]
+            assert [(r['action_type'],r['item_id']) for r in reversed(rows)]==[
+                ('pay','p89'),('refund','p89'),('enroll_coupon','c29'),('pay','p17'),('refund','p17')]
+            assert all(all(r[k] is None for k in ('cursor_time','source','user_answer','platform','attempt_id')) for r in rows)
+            db.execute("UPDATE pass_transactions SET expires_at=now()-interval '1 second' WHERE item_id='c29'")
+            assert not app.membership(a,session)['premium']
+            denied(commerce('enroll_coupon','c29',code='PACE7'))
+print('Practice, media, elimination, membership, refund, coupon and expiration checks passed')
