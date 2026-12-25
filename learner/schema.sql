@@ -98,3 +98,28 @@ BEGIN
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS bundle_boundaries ON events(attempt_id, action_type)
   WHERE action_type IN ('enter','submit') AND item_id LIKE 'b%';
+
+-- Lecture visits are independent of attempts. Listening uses its bundle ID.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='events'::regclass
+                 AND conname='media_actions') THEN
+    ALTER TABLE events DROP CONSTRAINT events_source_check,
+      ADD CHECK (source IN ('diagnosis','sprint','review','archive')),
+      DROP CONSTRAINT practice_actions,
+      ADD CONSTRAINT media_actions CHECK (
+        (cursor_time IS NOT NULL) = (action_type IN ('play_audio','pause_audio','play_video','pause_video'))
+      ),
+      ADD CONSTRAINT practice_actions CHECK (
+        (action_type IN ('session_start','mode_selected') AND attempt_id IS NULL
+         AND item_id IS NULL AND user_answer IS NULL)
+        OR (attempt_id IS NULL AND source='archive' AND item_id IS NOT NULL AND item_id LIKE 'l%'
+          AND action_type IN ('enter','quit','play_video','pause_video') AND user_answer IS NULL)
+        OR (attempt_id IS NOT NULL AND item_id IS NOT NULL AND (
+          (action_type IN ('enter','submit','play_audio','pause_audio') AND item_id LIKE 'b%' AND user_answer IS NULL)
+          OR (action_type IN ('enter','quit') AND item_id LIKE 'e%' AND user_answer IS NULL)
+          OR (action_type='respond' AND item_id LIKE 'q%' AND user_answer IN ('a','b','c','d') AND user_answer IS NOT NULL)
+        ))
+      );
+  END IF;
+END $$;

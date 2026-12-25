@@ -87,7 +87,7 @@ def recent(db, session_id):
                           FROM events WHERE session_id=%s ORDER BY seq DESC LIMIT 20""",
                           (session_id,)).fetchall()
 
-BUNDLE = 'b1'
+
 QUESTIONS = {
     'q1': ('Why has the workshop been moved?', [
         'The speaker is traveling.', 'The library closes early.',
@@ -99,7 +99,19 @@ QUESTIONS = {
         'At 8:30 a.m.', 'At 8:45 a.m.', 'At 9:00 a.m.', 'At 9:15 a.m.'], 'd'),
 }
 
+BUNDLES = {
+    'b1': QUESTIONS,
+    'b2': {
+        'q4': ('When will the shuttle leave?', ['1:45','2:00','2:15','2:30'], 'd'),
+        'q5': ('When should guests meet in the lobby?', ['2:00','2:15','2:30','2:45'], 'b'),
+        'q6': ('What should guests bring?', ['Their room key','A ticket','A passport','A map'], 'a'),
+    },
+}
+
 EXPLANATIONS = {
+    'e4': 'Two o’clock was the original plan. The driver is late, so the shuttle will leave at two thirty instead.',
+    'e5': 'Guests should meet fifteen minutes before the new departure time. Subtract 15 minutes from 2:30 to get 2:15.',
+    'e6': 'Listen to the final request: “Bring your room key.” The speaker does not ask for a ticket or passport.',
     'e1': 'The library cannot accommodate everyone who registered. The larger auditorium solves the capacity problem. The start time stays the same.',
     'e2': 'Lin asks for a paragraph from a report by Wednesday. A paragraph you wrote is a writing sample. Visitor passes are collected on Friday.',
     'e3': 'The workshop starts at 9:30 a.m. Visitors need to arrive 15 minutes early, which puts them at reception at 9:15 a.m.',
@@ -117,7 +129,7 @@ class Practice(BaseModel):
 
 def practice_state(db, attempt):
     questions = []
-    for q,(prompt,choices,key) in QUESTIONS.items():
+    for q,(prompt,choices,key) in BUNDLES[attempt['bundle_id']].items():
         row = dict(question_id=q, prompt=prompt, choices=choices)
         if attempt['score'] is not None:
             explanation_id = 'e'+q[1:]
@@ -142,7 +154,7 @@ def resume(attempt_id: UUID, user_id: UUID, session_id: UUID):
 def practice(action: Practice):
     kind, item, answer = action.action_type, action.item_id, action.user_answer
     explanation = item in EXPLANATIONS
-    if action.retry_of and (kind!='enter' or item!=BUNDLE):
+    if action.retry_of and (kind!='enter' or item not in BUNDLES):
         raise HTTPException(422,'Only a new bundle can reference an earlier attempt')
     if explanation:
         if kind not in ('enter','quit') or answer is not None:
@@ -150,9 +162,9 @@ def practice(action: Practice):
     elif kind == 'quit':
         raise HTTPException(422,'Only explanations support quit')
     elif kind == 'respond':
-        if item not in QUESTIONS or not answer:
+        if not answer:
             raise HTTPException(422,'Choose a valid question and answer')
-    elif item != BUNDLE or answer is not None:
+    elif item not in BUNDLES or answer is not None:
         raise HTTPException(422,'Expected a bundle action')
 
     with connect() as db:
@@ -167,7 +179,12 @@ def practice(action: Practice):
                              (action.attempt_id,)).fetchone()
         if attempt and (attempt['user_id'],attempt['session_id']) != (action.user_id,action.session_id):
             raise HTTPException(409,'Attempt belongs to another session')
-        if attempt and kind=='enter' and item==BUNDLE and attempt['retry_of']!=action.retry_of:
+        if attempt:
+            questions = BUNDLES[attempt['bundle_id']]
+            expected = 'q'+item[1:] if explanation else item
+            if (expected not in questions if explanation or kind=='respond' else item!=attempt['bundle_id']):
+                raise HTTPException(422,'Item does not belong to this bundle')
+        if attempt and kind=='enter' and item in BUNDLES and attempt['retry_of']!=action.retry_of:
             raise HTTPException(409,'Attempt already exists with a different parent')
         prior = db.execute('SELECT * FROM events WHERE event_id=%s',(action.event_id,)).fetchone()
         if prior:
@@ -208,9 +225,9 @@ def practice(action: Practice):
                                  (Jsonb(answers),action.attempt_id)).fetchone()
         else:
             answers = attempt['answers']
-            if answers.keys()!=QUESTIONS.keys():
+            if answers.keys()!=questions.keys():
                 raise HTTPException(409,'Answer all three questions before submitting')
-            score = sum(answers[q]==row[2] for q,row in QUESTIONS.items())
+            score = sum(answers[q]==row[2] for q,row in questions.items())
             attempt = db.execute('UPDATE attempts SET score=%s WHERE attempt_id=%s RETURNING *',
                                  (score,action.attempt_id)).fetchone()
         db.execute('''INSERT INTO events(event_id,user_id,session_id,attempt_id,action_type,
@@ -218,3 +235,59 @@ def practice(action: Practice):
                    (action.event_id,action.user_id,action.session_id,action.attempt_id,
                     kind,item,answer,'review' if explanation else attempt['source']))
         return practice_state(db,attempt)
+
+# Measured durations in milliseconds. Only serve the known lesson assets.
+MEDIA = {'l1': ('l1.mp4',21000), 'l2': ('l2.mp4',21000), 'b2': ('b2.wav',21000)}
+
+@app.get('/media/{item_id}')
+def media_file(item_id: str):
+    if item_id not in MEDIA:
+        raise HTTPException(404,'Unknown lesson')
+    return FileResponse(ROOT/'media'/MEDIA[item_id][0])
+
+class Playback(BaseModel):
+    user_id: UUID
+    session_id: UUID
+    event_id: UUID
+    attempt_id: UUID | None = None
+    item_id: Literal['b2','l1','l2']
+    action_type: Literal['enter','quit','play_video','pause_video','play_audio','pause_audio']
+    cursor_time: int | None = Field(default=None,ge=0,strict=True)
+
+@app.post('/playback')
+def playback(action: Playback):
+    kind,item,pos = action.action_type,action.item_id,action.cursor_time
+    audio = item=='b2'
+    boundary = kind in ('enter','quit')
+    if audio != kind.endswith('_audio') or audio != (action.attempt_id is not None):
+        raise HTTPException(422,'Wrong media type or attempt')
+    if boundary != (pos is None) or (pos is not None and pos>MEDIA[item][1]):
+        raise HTTPException(422,'Invalid playback position')
+    with connect() as db:
+        db.execute('SELECT pg_advisory_xact_lock(hashtext(%s))',(str(action.session_id),))
+        prior = db.execute('SELECT * FROM events WHERE event_id=%s',(action.event_id,)).fetchone()
+        if prior:
+            if any(prior[k]!=v for k,v in action.model_dump().items()):
+                raise HTTPException(409,'Event ID already used')
+            return recent(db,action.session_id)
+        if audio:
+            attempt = db.execute("""SELECT source FROM attempts WHERE attempt_id=%s AND
+                user_id=%s AND session_id=%s AND bundle_id=%s AND score IS NULL""",
+                (action.attempt_id,action.user_id,action.session_id,item)).fetchone()
+            if not attempt:
+                raise HTTPException(409,'Open a listening attempt first')
+            source = attempt['source']
+        else:
+            source = 'archive'
+            if not db.execute("""SELECT 1 FROM events WHERE user_id=%s AND session_id=%s
+                              AND action_type='session_start'""",(action.user_id,action.session_id)).fetchone():
+                raise HTTPException(409,'Unknown learner session')
+            last = db.execute("""SELECT action_type FROM events WHERE session_id=%s AND item_id=%s
+                AND action_type IN ('enter','quit') ORDER BY seq DESC LIMIT 1""",
+                (action.session_id,item)).fetchone()
+            if kind!='enter' and (not last or last['action_type']!='enter'):
+                raise HTTPException(409,'Open the lecture first')
+        db.execute("""INSERT INTO events(event_id,user_id,session_id,attempt_id,action_type,
+                   item_id,cursor_time,source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                   (action.event_id,action.user_id,action.session_id,action.attempt_id,kind,item,pos,source))
+        return recent(db,action.session_id)

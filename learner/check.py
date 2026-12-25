@@ -99,4 +99,48 @@ with app.connect() as db:
             assert [e['action_type'] for e in review]==['enter','quit']*2+['enter','respond','respond','respond','submit']
             assert all(e['attempt_id']==parent and e['item_id']=='e3' for e in review[:4])
             assert all(e['attempt_id']==attempt for e in review[4:])
-print('Sessions, submissions, explanation visits and linked retry checks passed')
+            def media(kind,item,pos=None):
+                return app.Playback(user_id=a,session_id=session,event_id=uuid4(),
+                    attempt_id=attempt if item=='b2' else None,
+                    action_type=kind,item_id=item,cursor_time=pos)
+            def invalid(request):
+                try:
+                    app.playback(request)
+                except app.HTTPException as error:
+                    assert error.status_code in (409,422)
+                else:
+                    raise AssertionError('Invalid playback accepted')
+            invalid(media('play_video','l1',0))
+            for lecture in ['l1','l2']:
+                app.playback(media('enter',lecture))
+                play=media('play_video',lecture,0)
+                app.playback(play)
+                app.playback(play)
+                invalid(media('pause_video',lecture,21001))
+                invalid(media('play_audio',lecture,120))
+                invalid(media('play_video',lecture,100).model_copy(update={'user_id':b}))
+                app.playback(media('pause_video',lecture,21000))
+                rows=app.playback(media('quit',lecture))
+                assert [(e['action_type'],e['cursor_time']) for e in rows[:4]]==[
+                    ('quit',None),('pause_video',21000),('play_video',0),('enter',None)]
+                assert all(e['item_id']==lecture and e['source']=='archive' for e in rows[:4])
+            invalid(media('play_audio','b2',0))
+            attempt=uuid4()
+            app.practice(action_for('enter','b2'))
+            rejected(action_for('respond','q1','a'),422)
+            app.playback(media('play_audio','b2',0))
+            paused=app.playback(media('pause_audio','b2',4231))[0]
+            assert paused['cursor_time']==4231 and paused['attempt_id']==attempt
+            for item,answer in [('q4','d'),('q5','b'),('q6','a')]:
+                app.practice(action_for('respond',item,answer))
+            assert app.practice(action_for('submit','b2'))['attempt']['score']==3
+            invalid(media('play_audio','b2',0))
+            rejected(action_for('enter','e1'),422)
+            app.practice(action_for('enter','e4'))
+            app.practice(action_for('quit','e4'))
+            parent=attempt
+            attempt=uuid4()
+            retry=app.practice(action_for('enter','b2').model_copy(update={'retry_of':parent}))
+            assert retry['attempt']['bundle_id']=='b2'
+            assert app.playback(media('play_audio','b2',1200))[0]['source']=='review'
+print('Reading, review, two lecture flows, cursor validation and listening retry passed')

@@ -45,6 +45,12 @@ sh learner/run.sh
 
 Open [Pace English](http://127.0.0.1:8765/). The app uses local mock profiles without authentication. Use fictional names and keep it on localhost.
 
+### Listening skills
+
+Open either 21-second video lesson to study schedule changes or arrival times. Use the native controls to play, pause or seek. Each lesson has a transcript. Select **Try the listening exercise** or **Listen to a hotel announcement** from home. Replay the announcement as needed, answer three questions, then submit, review or retry.
+
+The original spoken material was generated with Sound. The videos and exercise are served locally from `learner/media/`. Lecture visits use `l1` and `l2`. Audio belongs to the listening bundle `b2`. Expand **Session activity** for play and pause positions in milliseconds. Finishing playback records a pause. Seeking affects the next recorded cursor position. Abrupt tab closure can leave a missing pause or quit. Playback position alone cannot establish time spent watching.
+
 ## Check your setup
 
 Run the analytics checks after generating the dashboard. The second command requires Node.js. The learner check uses a rollback-only PostgreSQL transaction.

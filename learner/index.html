@@ -34,6 +34,19 @@ summary{cursor:pointer;font-weight:650}details{margin:20px 0 36px;padding:18px 2
 #review .why{background:#f6f7fb;padding:14px;border-left:3px solid #7563dd;line-height:1.7;margin-top:12px}
 #filter[aria-pressed=true]{background:#202658;color:white}
 #result .row{width:100%}
+#library button,#listen,#tryListening{background:#252456;color:white;text-align:left;padding:20px;border:0}
+#library button+button{background:#113e49}
+#library b{display:block;font-size:20px;margin:10px 0 4px}
+#library small{color:#9bf1d1;letter-spacing:1px}
+#library button:hover,#listen:hover,#tryListening:hover{filter:brightness(1.25)}
+#listen{display:flex;flex-wrap:wrap;justify-content:space-between;width:100%;background:#5445d9;gap:10px}
+#cinema{margin:22px auto;max-width:760px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#172347;border-radius:16px;margin:18px 0}
+audio{width:100%}
+#sound{background:#edfaf6;gap:18px}
+#sound small{color:#086450;font-weight:700}
+#sound p{margin:0;flex:0}
+#warning{color:#a83b18}
 </style>
 <header><nav><b><i>P</i> Pace English</b><div class="row"><select aria-label="Switch learner" disabled></select><button id="add">+ Learner</button></div></nav></header>
 <main><div id="study"><div class="hero">
@@ -46,9 +59,26 @@ summary{cursor:pointer;font-weight:650}details{margin:20px 0 36px;padding:18px 2
 <section>
 <article><div class="icon"><svg width="30" height="30" fill="none" stroke="currentColor" stroke-width="2"><circle cx="15" cy="15" r="12"/><circle cx="15" cy="15" r="7"/><circle cx="15" cy="15" r="2"/></svg></div><h3>Diagnostic check</h3><p>Check your reading comprehension with three questions about a workplace email.</p><button data-mode="diagnosis">Choose diagnostic <span>→</span></button></article>
 <article><div class="icon"><svg width="30" height="30" fill="currentColor"><path d="M18 1 4 18h10l-2 11 14-18H16Z"/></svg></div><h3>Practice sprint</h3><p>Practice the same three reading questions at your own pace.</p><button data-mode="sprint">Choose sprint <span>→</span></button></article>
-</section></div><div id="practice" hidden>
+</section><div class="row"><h2>Listening skills</h2><small>2 short lessons · 1 exercise</small></div>
+<section id="library">
+<button data-lesson="l1"><small>▶ LESSON 01 &nbsp; · &nbsp; 0:21</small><b>Spot a schedule change</b>Which time should you keep?</button>
+<button data-lesson="l2"><small>▶ LESSON 02 &nbsp; · &nbsp; 0:21</small><b>A quarter of an hour</b>Work backward from a departure.</button>
+</section>
+<button id="listen"><b>Listen to a hotel announcement</b><span>3 questions &nbsp; →</span></button>
+</div>
+<div id="cinema" hidden>
+<div class="row"><h2 id="lessonTitle"></h2><button id="closeVideo">Back to library</button></div>
+<video controls playsinline preload="metadata" aria-label="Video lesson"></video>
+<details><summary>Lesson transcript</summary><p id="script"></p></details>
+<button id="tryListening">Try the listening exercise →</button>
+</div>
+<div id="practice" hidden>
 <div class="row"><h2 id="mode"></h2><button id="leave">Leave practice</button></div>
 <section id="papers">
+<article id="sound" hidden><small>LISTENING &nbsp; / &nbsp; HOTEL ANNOUNCEMENT</small>
+<h3>At the front desk</h3><p>Listen for a change of plan. Use the same announcement for all three questions. Replay it whenever you like.</p>
+<audio controls preload="metadata" src="/media/b2" aria-label="Hotel announcement"></audio>
+<small>0:21 &nbsp; · &nbsp; Spoken English</small></article>
 <article class="memo">
 <small>READING &nbsp; / &nbsp; STAFF EMAIL</small>
 <h3>Friday’s writing workshop</h3>
@@ -73,7 +103,7 @@ summary{cursor:pointer;font-weight:650}details{margin:20px 0 36px;padding:18px 2
 <div class="row"><button id="homeBtn" class="secondary">Study home</button><button id="retry">Retry all 3 questions →</button></div></article>
 </div>
 
-<p id="status" role="status"></p>
+<p id="warning" role="alert"></p><p id="status" role="status"></p>
 <details open><summary>Session activity &nbsp; <small>Local simulation</small></summary><small id="sid"></small><div id="log"></div></details></main>
 <dialog><form><h2>Create a practice profile</h2><label>Nickname<input required maxlength="32" placeholder="Use a fictional name"></label><div class="row"><button type="button" id="cancel">Cancel</button><button>Create learner</button></div></form></dialog>
 <script>
@@ -90,7 +120,66 @@ async function run(task){
  try{await task()}catch(e){statusLine.textContent=e.message;picker.value=session?.user_id||''}
  finally{controls.forEach(el=>el.disabled=false)}
 }
-async function openSession(user_id,session_id=crypto.randomUUID(),mode=null){
+const lessons={
+ l1:["Spot a schedule change","When you hear a schedule change, listen for two times. Which one still matters? Our meeting was at ten, but we’ve moved it to eleven. The word “but” signals a change. Cross out ten. Keep eleven."],
+ l2:["A quarter of an hour","Here’s a different clue. What does it mean to arrive a quarter of an hour early? A quarter of sixty minutes is fifteen. Start with the time of the event. If the train leaves at eight thirty, arrive at eight fifteen."]
+};
+const movie=$('video'), recording=$('audio');
+let lecture=null, writes=Promise.resolve();
+function track(action_type,item_id,cursor_time=null){
+ const payload={user_id:session.user_id,session_id:session.session_id,event_id:crypto.randomUUID(),
+    attempt_id:item_id==='b2'?session.attempt_id:null,action_type,item_id,cursor_time};
+ // Preserve rapid play/pause order. Never attribute a late reply to another user.
+ const task=writes.then(async()=>{
+  const rows=await api('/playback',payload);
+  if(session.session_id===payload.session_id)activity(rows);
+ });
+ writes=task.catch(()=>{$('#warning').textContent='A playback event could not be saved. Refresh to reconnect.'});
+ return task;
+}
+function watch(player,type){
+ let playing=false;
+ function mark(on){
+  const id=type==='video'?lecture:'b2';
+  if(!id||on===playing||!session||(type==='audio'&&state?.attempt.bundle_id!=='b2'))return;
+  playing=on;
+  track((on?'play_':'pause_')+type,id,Math.round(player.currentTime*1000));
+ }
+ player.onplaying=()=>{if(!player.paused)mark(true)};
+ player.onpause=()=>{if(player.paused)mark(false)};
+ player.onended=()=>mark(false);
+ player.onerror=()=>{$('#warning').textContent='Media could not load. Refresh and try again.'};
+ return async()=>{player.pause();mark(false);await writes};
+}
+const stopMovie=watch(movie,'video'),stopRecording=watch(recording,'audio');
+async function closeVideo(){
+ if(!lecture)return;
+ await stopMovie();
+ await track('quit',lecture);
+ lecture=null;movie.removeAttribute('src');movie.load();
+ $('#cinema').hidden=true;$('#study').hidden=false;
+ statusLine.textContent='Choose a mode to begin a new attempt.';
+}
+for(const button of document.querySelectorAll('[data-lesson]')){
+ button.onclick=()=>run(async()=>{
+  const id=button.dataset.lesson;
+  await track('enter',id);
+  lecture=id;
+  $('#lessonTitle').textContent=lessons[id][0];
+  $('#script').textContent=lessons[id][1];
+  $('#cinema details').open=false;
+  $('#study').hidden=true;$('#cinema').hidden=false;
+  movie.src='/media/'+id;
+  statusLine.textContent='Play or pause the lesson to see its position in Session activity.';
+  window.scrollTo(0,0)
+ });
+}
+$('#closeVideo').onclick=()=>run(closeVideo);
+$('#tryListening').onclick=$('#listen').onclick=()=>run(()=>openSession(session.user_id,session.session_id,'sprint','b2'));
+
+async function openSession(user_id,session_id=crypto.randomUUID(),mode=null,bundle='b1'){
+ await stopRecording();
+ await closeVideo();
  if(state?.attempt.open_explanation)await closeExplanation();
  const events=await api('/events',{user_id,session_id,event_id:mode?crypto.randomUUID():session_id,source:mode});
  session={user_id,session_id};
@@ -108,24 +197,28 @@ async function openSession(user_id,session_id=crypto.randomUUID(),mode=null){
  activity(events);
  if(mode){
   index=0;session.attempt_id=crypto.randomUUID();
-  await sendAction('enter','b1');
+  await sendAction('enter',bundle);window.scrollTo(0,0);
  }
 }
 function activity(events){
  $('#sid').textContent='Session '+session.session_id+' · Latest 20 events, newest first';
  $('#log').replaceChildren(...events.map(e=>{
  const row=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre');
- title.textContent=new Date(e.timestamp).toLocaleTimeString()+'   ·   '+e.action_type+(e.item_id?' · '+e.item_id:'')+(e.user_answer?' = '+e.user_answer.toUpperCase():'')+(e.source?'   /   '+e.source:'');
+ title.textContent=new Date(e.timestamp).toLocaleTimeString()+'   ·   '+e.action_type+(e.cursor_time!=null?' @ '+(e.cursor_time/1000).toFixed(2)+'s':'')+(e.item_id?' · '+e.item_id:'')+(e.user_answer?' = '+e.user_answer.toUpperCase():'')+(e.source?'   /   '+e.source:'');
  body.textContent=JSON.stringify(e,null,2);row.append(title,body);return row
  }))
 }
 let state=null,index=0,mistakesOnly=false;
 function showBundle(data){
- if(state?.attempt.attempt_id!==data.attempt.attempt_id)mistakesOnly=false;
+ if(state?.attempt.attempt_id!==data.attempt.attempt_id){
+  mistakesOnly=false;
+  if(data.attempt.bundle_id==='b2')recording.currentTime=0;
+ }
  state=data;
  const a=data.attempt,done=a.score!==null;
  $('#study').hidden=true;$('#practice').hidden=false;
- $('#mode').textContent=({sprint:'Practice sprint',diagnosis:'Diagnostic check',review:'Retry'})[a.source]+' · Reading';
+ $('#mode').textContent=({sprint:'Practice sprint',diagnosis:'Diagnostic check',review:'Retry'})[a.source]+(a.bundle_id==='b2'?' · Listening':' · Reading');
+ $('#sound').hidden=a.bundle_id!=='b2';$('.memo').hidden=a.bundle_id==='b2';
  $('#papers').hidden=done;$('#result').hidden=!done;$('#leave').hidden=done;
  activity(data.events);
  if(done){
@@ -173,7 +266,7 @@ $('#filter').onclick=()=>run(async()=>{
 $('#retry').onclick=()=>run(async()=>{
  await closeExplanation();
  const data=await api('/practice',{...session,retry_of:session.attempt_id,attempt_id:crypto.randomUUID(),
-    event_id:crypto.randomUUID(),action_type:'enter',item_id:'b1'});
+    event_id:crypto.randomUUID(),action_type:'enter',item_id:state.attempt.bundle_id});
  session.attempt_id=data.attempt.attempt_id;
  sessionStorage.pace=JSON.stringify(session);
  index=0;showBundle(data);window.scrollTo(0,0)
@@ -203,6 +296,8 @@ function draw(){
  statusLine.textContent=count===3?'Review your choices or submit all three answers.':'Selections save automatically. Answer all three questions to submit.';
 }
 async function sendAction(action_type,item_id,user_answer=null){
+ if(action_type==='submit')await stopRecording();
+ await writes;
  const data=await api('/practice',{...session,event_id:crypto.randomUUID(),action_type,item_id,user_answer});
  session.attempt_id=data.attempt.attempt_id;
  sessionStorage.pace=JSON.stringify(session);
@@ -210,13 +305,13 @@ async function sendAction(action_type,item_id,user_answer=null){
 }
 $('#prev').onclick=()=>{index--;draw()};
 $('#next').onclick=()=>{index++;draw()};
-$('#submit').onclick=()=>run(()=>sendAction('submit','b1'));
+$('#submit').onclick=()=>run(()=>sendAction('submit',state.attempt.bundle_id));
 function leave(){
  delete session.attempt_id;sessionStorage.pace=JSON.stringify(session);
  $('#study').hidden=false;$('#practice').hidden=true;state=null;
  statusLine.textContent='Choose a mode to begin a new attempt.';
 }
-$('#leave').onclick=leave;
+$('#leave').onclick=()=>run(async()=>{await stopRecording();leave()});
 $('#homeBtn').onclick=()=>run(async()=>{await closeExplanation();leave()});
 
 function list(){picker.replaceChildren(...users.map(u=>new Option(u.name+' · '+u.persona,u.user_id)))}
