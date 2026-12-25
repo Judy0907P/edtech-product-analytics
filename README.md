@@ -45,6 +45,12 @@ sh learner/run.sh
 
 Open [Pace English](http://127.0.0.1:8765/). The app uses local mock profiles without authentication. Use fictional names and keep it on localhost.
 
+### Eliminate and restore choices
+
+Select **Eliminate** beside an unselected reading or listening choice to cross it out. Use **Restore** before selecting that choice. Marks persist across navigation and refresh within the attempt. A retry starts with no marks. The selected answer is protected.
+
+In **Session activity**, `erase_choice` and `undo_erase_choice` store the question ID in `item_id` and the affected letter in `user_answer`. Only `respond` updates the answer used for grading.
+
 ### Listening skills
 
 Open either 21-second video lesson to study schedule changes or arrival times. Use the native controls to play, pause or seek. Each lesson has a transcript. Select **Try the listening exercise** or **Listen to a hotel announcement** from home. Replay the announcement as needed, answer three questions, then submit, review or retry.

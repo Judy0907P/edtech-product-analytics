@@ -143,4 +143,42 @@ with app.connect() as db:
             retry=app.practice(action_for('enter','b2').model_copy(update={'retry_of':parent}))
             assert retry['attempt']['bundle_id']=='b2'
             assert app.playback(media('play_audio','b2',1200))[0]['source']=='review'
-print('Reading, review, two lecture flows, cursor validation and listening retry passed')
+            # Both bundles support independent per-question elimination and clean retries.
+            for bundle,keys in [('b1',{'q1':'c','q2':'b','q3':'d'}),
+                                ('b2',{'q4':'d','q5':'b','q6':'a'})]:
+                attempt=uuid4()
+                q=next(iter(keys))
+                app.practice(action_for('enter',bundle))
+                rejected(action_for('undo_erase_choice',q,'a'))
+                rejected(action_for('erase_choice',q),422)
+                rejected(action_for('erase_choice','q4' if bundle=='b1' else 'q1','b'),422)
+                erase=action_for('erase_choice',q,'a')
+                app.practice(erase)
+                app.practice(erase)
+                rejected(action_for('erase_choice',q,'a'))
+                rejected(action_for('respond',q,'a'))
+                app.practice(action_for('respond',q,keys[q]))
+                rejected(action_for('erase_choice',q,keys[q]))
+                app.practice(action_for('erase_choice',q,'b'))
+                resumed=app.resume(attempt,a,session)['attempt']
+                assert resumed['eliminated']=={q:['a','b']} and resumed['answers']=={q:keys[q]}
+                app.practice(action_for('undo_erase_choice',q,'a'))
+                assert app.practice(erase)['attempt']['eliminated']=={q:['b']}
+                for item,choice in list(keys.items())[1:]:
+                    app.practice(action_for('respond',item,choice))
+                result=app.practice(action_for('submit',bundle))
+                assert result['attempt']['score']==3 and result['attempt']['answers']==keys
+                rejected(action_for('undo_erase_choice',q,'b'))
+                rejected(action_for('erase_choice',q,'a'))
+                rows=[r for r in reversed(result['events']) if r['attempt_id']==attempt]
+                assert [r['action_type'] for r in rows]==['enter','erase_choice','respond',
+                    'erase_choice','undo_erase_choice','respond','respond','submit']
+                assert [(r['item_id'],r['user_answer']) for r in rows if 'erase' in r['action_type']]==[
+                    (q,'a'),(q,'b'),(q,'a')]
+                assert all(r['source']=='sprint' and r['cursor_time'] is None for r in rows)
+                parent=attempt
+                attempt=uuid4()
+                retry=app.practice(action_for('enter',bundle).model_copy(update={'retry_of':parent}))
+                assert retry['attempt']['eliminated']=={}
+                assert app.practice(action_for('erase_choice',q,'b'))['events'][0]['source']=='review'
+print('Reading, listening, media, review and elimination checks passed')

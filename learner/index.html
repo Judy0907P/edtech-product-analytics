@@ -47,8 +47,14 @@ audio{width:100%}
 #sound small{color:#086450;font-weight:700}
 #sound p{margin:0;flex:0}
 #warning{color:#a83b18}
+#choices .choice-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#choices .choice-row button{padding:12px 10px;overflow-wrap:anywhere}
+#choices .toggle{font-size:13px;text-align:center;min-width:78px;color:#5144ac}
+#choices .removed .option{text-decoration:line-through;background:#f2f4f8;color:#657086;opacity:1;cursor:not-allowed}
+#choices .removed .toggle{background:#e5f6f1;color:#086450;border-color:#a7dbce}
+#choices .toggle:disabled{background:transparent;cursor:default;color:#5144ac;opacity:1;border-color:transparent}
 </style>
-<header><nav><b><i>P</i> Pace English</b><div class="row"><select aria-label="Switch learner" disabled></select><button id="add">+ Learner</button></div></nav></header>
+<header><nav><b><i>P</i> Pace English</b><div class="row"><select aria-label="Switch learner"></select><button id="add">+ Learner</button></div></nav></header>
 <main><div id="study"><div class="hero">
 <svg viewBox="0 0 330 230" aria-hidden="true">
 <circle cx="176" cy="114" r="105" fill="#353780"/><path d="M35 68h24M47 56v24M275 152h28m-14-14v28" stroke="#92f4db" stroke-width="5" stroke-linecap="round"/>
@@ -93,6 +99,7 @@ audio{width:100%}
 <article>
 <div class="row"><div id="steps"></div><small id="progress"></small></div>
 <h3 id="question"></h3>
+<small>Eliminate choices to narrow the list. Restore one before selecting it.</small>
 <div id="choices"></div>
 <div class="row"><button id="prev">Back</button><button id="next">Next →</button><button id="submit">Submit answers</button></div>
 </article>
@@ -115,7 +122,7 @@ async function api(path,data){
  return res.json()
 }
 async function run(task){
- const controls=document.querySelectorAll('button,select');
+ const controls=document.querySelectorAll('button:enabled,select:enabled');
  controls.forEach(el=>el.disabled=true);
  try{await task()}catch(e){statusLine.textContent=e.message;picker.value=session?.user_id||''}
  finally{controls.forEach(el=>el.disabled=false)}
@@ -284,11 +291,25 @@ function draw(){
  }));
  $('#question').textContent=q.prompt;
  $('#choices').replaceChildren(...q.choices.map((choice,i)=>{
-  const letter='abcd'[i], b=document.createElement('button');
-  b.textContent=letter.toUpperCase()+'.  '+choice;
-  const selected=answers[q.question_id]===letter;
-  b.setAttribute('aria-pressed',selected);
-  b.onclick=()=>{if(!selected)run(()=>sendAction('respond',q.question_id,letter))};return b
+  const letter='abcd'[i], label=letter.toUpperCase(), id=q.question_id;
+  const selected=answers[id]===letter, removed=attempt.eliminated[id]?.includes(letter)??false;
+  const row=document.createElement('div'),option=document.createElement('button'),toggle=document.createElement('button');
+  row.className='choice-row'+(removed?' removed':'');
+  option.className='option';
+  option.textContent=label+'.  '+choice;
+  option.setAttribute('aria-pressed',selected);
+  option.disabled=removed;
+  option.onclick=()=>{if(!selected)run(()=>sendAction('respond',id,letter))};
+  toggle.className='toggle';
+  toggle.textContent=selected?'✓ Selected':removed?'Restore':'Eliminate';
+  toggle.setAttribute('aria-label',selected?'Choice '+label+' is selected':toggle.textContent+' choice '+label);
+  toggle.disabled=selected;
+  toggle.onclick=()=>run(async()=>{
+   await sendAction(removed?'undo_erase_choice':'erase_choice',id,letter);
+   document.querySelectorAll('#choices .toggle')[i].focus({preventScroll:true});
+  });
+  row.append(option,toggle);
+  return row
  }));
  $('#prev').hidden=index===0;
  $('#next').hidden=index===2;

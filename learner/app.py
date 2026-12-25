@@ -122,7 +122,7 @@ class Practice(BaseModel):
     session_id: UUID
     attempt_id: UUID
     event_id: UUID
-    action_type: Literal['enter','respond','submit','quit']
+    action_type: Literal['enter','respond','submit','quit','erase_choice','undo_erase_choice']
     item_id: str
     retry_of: UUID | None = None
     user_answer: Literal['a','b','c','d'] | None = None
@@ -154,6 +154,7 @@ def resume(attempt_id: UUID, user_id: UUID, session_id: UUID):
 def practice(action: Practice):
     kind, item, answer = action.action_type, action.item_id, action.user_answer
     explanation = item in EXPLANATIONS
+    choice_action = kind in ('respond','erase_choice','undo_erase_choice')
     if action.retry_of and (kind!='enter' or item not in BUNDLES):
         raise HTTPException(422,'Only a new bundle can reference an earlier attempt')
     if explanation:
@@ -161,7 +162,7 @@ def practice(action: Practice):
             raise HTTPException(422,'Expected an explanation visit')
     elif kind == 'quit':
         raise HTTPException(422,'Only explanations support quit')
-    elif kind == 'respond':
+    elif choice_action:
         if not answer:
             raise HTTPException(422,'Choose a valid question and answer')
     elif item not in BUNDLES or answer is not None:
@@ -182,7 +183,8 @@ def practice(action: Practice):
         if attempt:
             questions = BUNDLES[attempt['bundle_id']]
             expected = 'q'+item[1:] if explanation else item
-            if (expected not in questions if explanation or kind=='respond' else item!=attempt['bundle_id']):
+            valid_item = expected in questions if explanation or choice_action else item==attempt['bundle_id']
+            if not valid_item:
                 raise HTTPException(422,'Item does not belong to this bundle')
         if attempt and kind=='enter' and item in BUNDLES and attempt['retry_of']!=action.retry_of:
             raise HTTPException(409,'Attempt already exists with a different parent')
@@ -219,7 +221,29 @@ def practice(action: Practice):
             if kind == 'submit':
                 return practice_state(db,attempt)
             raise HTTPException(409,'Already submitted. Refresh to see the score.')
+        elif kind in ('erase_choice','undo_erase_choice'):
+            # The row lock above serializes edits, including requests from another tab.
+            eliminated = attempt['eliminated']
+            letters = set(eliminated.get(item, []))
+            if kind == 'erase_choice':
+                if attempt['answers'].get(item)==answer:
+                    raise HTTPException(409,'Select another answer before eliminating this one.')
+                if answer in letters:
+                    raise HTTPException(409,'Choice already eliminated. Refresh to sync.')
+                letters.add(answer)
+            else:
+                if answer not in letters:
+                    raise HTTPException(409,'Choice is not eliminated. Refresh to sync.')
+                letters.remove(answer)
+            if letters:
+                eliminated[item] = sorted(letters)
+            else:
+                eliminated.pop(item)
+            attempt = db.execute('UPDATE attempts SET eliminated=%s WHERE attempt_id=%s RETURNING *',
+                                 (Jsonb(eliminated),action.attempt_id)).fetchone()
         elif kind == 'respond':
+            if answer in attempt['eliminated'].get(item, []):
+                raise HTTPException(409,'Restore this choice before selecting it.')
             answers = {**attempt['answers'],item:answer}
             attempt = db.execute('UPDATE attempts SET answers=%s WHERE attempt_id=%s RETURNING *',
                                  (Jsonb(answers),action.attempt_id)).fetchone()
