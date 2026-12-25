@@ -43,3 +43,32 @@ BEGIN
     UPDATE events SET schema_version=2;
   END IF;
 END $$;
+
+-- Phase 1B. Keep the last selection separate from the event history.
+CREATE TABLE IF NOT EXISTS attempts (
+  attempt_id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES learners,
+  session_id uuid NOT NULL,
+  source text NOT NULL CHECK (source IN ('diagnosis','sprint')),
+  bundle_id text NOT NULL,
+  answers jsonb NOT NULL DEFAULT '{}',
+  score integer CHECK (score BETWEEN 0 AND 3)
+);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='events'::regclass
+                 AND conname='practice_actions') THEN
+    ALTER TABLE events DROP CONSTRAINT IF EXISTS events_event_type_check,
+                       DROP CONSTRAINT IF EXISTS events_action_type_check;
+    ALTER TABLE events ADD CONSTRAINT practice_actions CHECK (
+      (action_type IN ('session_start','mode_selected') AND attempt_id IS NULL
+       AND item_id IS NULL AND user_answer IS NULL)
+      OR (attempt_id IS NOT NULL AND item_id IS NOT NULL AND (
+        (action_type IN ('enter','submit') AND user_answer IS NULL)
+        OR (action_type='respond' AND user_answer IS NOT NULL AND user_answer IN ('a','b','c','d'))
+      ))
+    ), ADD FOREIGN KEY (attempt_id) REFERENCES attempts;
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS attempt_boundaries ON events(attempt_id, action_type)
+  WHERE action_type IN ('enter','submit');

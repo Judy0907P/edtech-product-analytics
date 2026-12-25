@@ -1,7 +1,7 @@
 # EdTech Product Analytics Lab
 ## Project plan and working agreement
 
-**Status:** In progress · Historical dashboard available · Pace English through Phase 1A and schema v2
+**Status:** In progress · Historical dashboard available · Pace English through Phase 1B and schema v2
 
 **Purpose:** Guided, incremental portfolio project and learning experience
 
@@ -130,7 +130,7 @@ Build a small but coherent original product. Develop functionality and capture e
 The diagnostic, recommendation, review and monetization flows may use simple deterministic rules in the baseline. Do not introduce adaptive ML before baseline behavior is defined. Media can use original or permissively licensed sample assets. Essential features target data-generation equivalence, not exact historical Santa behavior.
 
 ### 1.1 Event contract · approved v2
-Use the original KT4 column names directly in PostgreSQL and API event responses, in this response order: `timestamp` (Unix milliseconds), `action_type`, `item_id`, `cursor_time`, `source`, `user_answer`, `platform`. Keep `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version` and `seq` for local tracking. Leave inapplicable values null. Phase 1A timestamps use server receipt time. `session_start` and `mode_selected` are local actions. Define mappings before adding further actions or exporting KT-style data. Never fabricate local fields for historical imports.
+Use the original KT4 column names directly in PostgreSQL and API event responses, in this response order: `timestamp` (Unix milliseconds), `action_type`, `item_id`, `cursor_time`, `source`, `user_answer`, `platform`. Keep `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version` and `seq` for local tracking. Leave inapplicable values null. Phase 1A and 1B timestamps use server receipt time. `session_start` and `mode_selected` are local actions. Phase 1B uses one original three-question reading bundle in both modes. Log enter and submit against the bundle ID and respond against the question ID for each selection or change. Keep the same attempt ID throughout. Score only the last choice per question and allow one submission once all three questions are answered. Define mappings before adding further actions or exporting KT-style data. Never fabricate local fields for historical imports.
 
 Keep transactional truth (users, items, bundles, attempts, answers, resources, entitlements, mock transactions) distinct from behavioral event logs. Server-authoritative submission and purchase/refund events should be coupled to the successful transaction; client telemetry captures interaction details. Use idempotency keys and validation; events retain original timestamps with ordering and late-event policies. Avoid storing unnecessary keystrokes or sensitive data. Define a sessionization policy separately from a bundle attempt (a bundle solving ID is not automatically a browsing session).
 
@@ -263,8 +263,9 @@ Read this plan and [the progress summary](docs/progress.md), then inspect the cu
 - [x] Download and verify KT1–KT4 and Contents. Use KT4 for historical activity and KT1 for a separate benchmark.
 - [x] Build the three historical dashboard tabs and device filters.
 - [x] Phase 1A implementation — learner profiles, mode selection, session logging and schema v2.
-- [ ] Confirm browser refresh behavior and complete the event dictionary and remaining discovery documentation.
-- [ ] Phase 1B — implement and test an answered practice bundle.
+- [x] Verify that refreshing mid-practice restores the current question and selections.
+- [ ] Complete the event dictionary and remaining discovery documentation.
+- [x] Phase 1B — implement and test an answered practice bundle.
 - [ ] Phases 1C–1G — explanations, review, media, advanced interactions, simulated commerce and exports.
 - [ ] Phase 2 — complete metric documentation, source-specific ingestion and separate local analytics views.
 - [ ] Phase 3: Conduct statistical investigation and evaluate ML baseline/model
@@ -274,4 +275,4 @@ Read this plan and [the progress summary](docs/progress.md), then inspect the cu
 
 ## 15. Next decision
 
-Phase 1B awaits owner approval. The proposed exercise is one original multiple-choice bundle with answer selection, answer changes and submission. Check that ordered events preserve intermediate choices and count just one completed attempt. Later slices each require separate approval.
+Phase 1C awaits owner approval. The proposed next step is question-level results, explanations and a retry linked to a new attempt. Later slices each require separate approval.

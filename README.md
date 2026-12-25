@@ -28,7 +28,9 @@ Dates are privacy-shifted. Retention and conversion use first observed activity 
 
 ## Try Pace English
 
-The learner app runs independently of EdNet. Switch fictional profiles, select diagnostic or sprint mode, then expand **Session activity** to inspect stored events. Answering questions is the next planned milestone.
+The learner app runs independently of EdNet. Switch fictional profiles, select diagnostic or sprint mode, then expand **Session activity** to inspect stored events. Both modes currently open the same original three-question reading bundle. Change a choice, navigate between questions and submit once all three have answers. Refreshing the tab restores the attempt. Leaving practice starts a fresh attempt on the next mode selection.
+
+Each bundle records `enter`, one `respond` per selection or change, and a single `submit`. PostgreSQL keeps final selections separately for scoring. Session and mode events are local extensions.
 
 The current setup uses macOS, Python 3.13 and a running PostgreSQL server with a socket in `/tmp`. The local PostgreSQL role needs permission to create the database for initial setup.
 

@@ -34,4 +34,43 @@ with app.connect() as db:
                 raise AssertionError('cross-user session allowed')
             other=uuid4()
             assert len(app.record(app.Action(user_id=b,session_id=other,event_id=other)))==1
-print('PostgreSQL session, switching, ordering and retry checks passed')
+            # One attempt, four selections, three final answers.
+            attempt=uuid4()
+            def action_for(kind,item='b1',answer=None):
+                return app.Practice(user_id=a,session_id=session,attempt_id=attempt,
+                                    event_id=uuid4(),action_type=kind,item_id=item,user_answer=answer)
+
+            def rejected(request,status=409):
+                try:
+                    app.practice(request)
+                except app.HTTPException as error:
+                    assert error.status_code==status
+                else:
+                    raise AssertionError('Invalid action accepted')
+
+            rejected(action_for('submit'))
+            app.practice(action_for('enter'))
+            app.practice(action_for('enter'))
+            rejected(action_for('respond','q4','b'),422)
+            rejected(action_for('respond','q1','a').model_copy(update={'user_id':b}))
+            first=action_for('respond','q1','a')
+            app.practice(first)
+            rejected(action_for('submit'))
+            app.practice(action_for('respond','q1','c'))
+            app.practice(first)
+            assert app.resume(attempt,a,session)['attempt']['answers']=={'q1':'c'}
+            app.practice(action_for('respond','q2','b'))
+            app.practice(action_for('respond','q3','a'))
+            submit=action_for('submit')
+            app.practice(submit)
+            app.practice(submit)
+            result=app.practice(action_for('submit'))
+            assert result['attempt']['score']==2
+            rejected(action_for('respond','q3','d'))
+            events=[e for e in reversed(result['events']) if e['attempt_id']==attempt]
+            assert [(e['action_type'],e['item_id'],e['user_answer']) for e in events]==[
+                ('enter','b1',None),('respond','q1','a'),('respond','q1','c'),
+                ('respond','q2','b'),('respond','q3','a'),('submit','b1',None)]
+            assert all(e['source']=='sprint' and e['cursor_time'] is None and
+                       e['user_id']==a and e['platform']=='web' for e in events)
+print('Session isolation, answer edits, resume, scoring and submission checks passed')
