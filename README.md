@@ -32,6 +32,8 @@ The learner app runs independently of EdNet. Switch fictional profiles, select d
 
 Each bundle records `enter`, one `respond` per selection or change, and a single `submit`. PostgreSQL keeps final selections separately for scoring. Session and mode events are local extensions.
 
+After submission, select **Mistakes only** to focus on missed questions. Opening and closing an explanation records `enter` and `quit` against its explanation ID. Closing the browser may leave a visit without a quit event. **Retry all 3 questions** starts a blank attempt linked to the previous one. The original answers and score remain intact. Review events use `source=review`.
+
 The current setup uses macOS, Python 3.13 and a running PostgreSQL server with a socket in `/tmp`. The local PostgreSQL role needs permission to create the database for initial setup.
 
 ```sh

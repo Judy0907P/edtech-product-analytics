@@ -99,19 +99,34 @@ QUESTIONS = {
         'At 8:30 a.m.', 'At 8:45 a.m.', 'At 9:00 a.m.', 'At 9:15 a.m.'], 'd'),
 }
 
+EXPLANATIONS = {
+    'e1': 'The library cannot accommodate everyone who registered. The larger auditorium solves the capacity problem. The start time stays the same.',
+    'e2': 'Lin asks for a paragraph from a report by Wednesday. A paragraph you wrote is a writing sample. Visitor passes are collected on Friday.',
+    'e3': 'The workshop starts at 9:30 a.m. Visitors need to arrive 15 minutes early, which puts them at reception at 9:15 a.m.',
+}
+
 class Practice(BaseModel):
     user_id: UUID
     session_id: UUID
     attempt_id: UUID
     event_id: UUID
-    action_type: Literal['enter','respond','submit']
+    action_type: Literal['enter','respond','submit','quit']
     item_id: str
+    retry_of: UUID | None = None
     user_answer: Literal['a','b','c','d'] | None = None
 
 def practice_state(db, attempt):
-    return dict(attempt=attempt, events=recent(db,attempt['session_id']),
-                questions=[dict(question_id=q, prompt=text, choices=choices)
-                           for q,(text,choices,_) in QUESTIONS.items()])
+    questions = []
+    for q,(prompt,choices,key) in QUESTIONS.items():
+        row = dict(question_id=q, prompt=prompt, choices=choices)
+        if attempt['score'] is not None:
+            explanation_id = 'e'+q[1:]
+            row.update(correct_answer=key, explanation_id=explanation_id,
+                       correct=attempt['answers'][q]==key)
+            if attempt['open_explanation']==explanation_id:
+                row['explanation'] = EXPLANATIONS[explanation_id]
+        questions.append(row)
+    return dict(attempt=attempt, events=recent(db,attempt['session_id']), questions=questions)
 
 @app.get('/practice/{attempt_id}')
 def resume(attempt_id: UUID, user_id: UUID, session_id: UUID):
@@ -126,7 +141,15 @@ def resume(attempt_id: UUID, user_id: UUID, session_id: UUID):
 @app.post('/practice')
 def practice(action: Practice):
     kind, item, answer = action.action_type, action.item_id, action.user_answer
-    if kind == 'respond':
+    explanation = item in EXPLANATIONS
+    if action.retry_of and (kind!='enter' or item!=BUNDLE):
+        raise HTTPException(422,'Only a new bundle can reference an earlier attempt')
+    if explanation:
+        if kind not in ('enter','quit') or answer is not None:
+            raise HTTPException(422,'Expected an explanation visit')
+    elif kind == 'quit':
+        raise HTTPException(422,'Only explanations support quit')
+    elif kind == 'respond':
         if item not in QUESTIONS or not answer:
             raise HTTPException(422,'Choose a valid question and answer')
     elif item != BUNDLE or answer is not None:
@@ -144,17 +167,35 @@ def practice(action: Practice):
                              (action.attempt_id,)).fetchone()
         if attempt and (attempt['user_id'],attempt['session_id']) != (action.user_id,action.session_id):
             raise HTTPException(409,'Attempt belongs to another session')
+        if attempt and kind=='enter' and item==BUNDLE and attempt['retry_of']!=action.retry_of:
+            raise HTTPException(409,'Attempt already exists with a different parent')
         prior = db.execute('SELECT * FROM events WHERE event_id=%s',(action.event_id,)).fetchone()
         if prior:
-            if any(prior[k]!=v for k,v in action.model_dump().items()):
+            if any(prior[k]!=v for k,v in action.model_dump(exclude={'retry_of'}).items()):
                 raise HTTPException(409,'Event ID already used')
             return practice_state(db,attempt)
-        if kind == 'enter':
+        if explanation:
+            if not attempt or attempt['score'] is None:
+                raise HTTPException(409,'Submit your answers before reviewing')
+            opened = attempt['open_explanation']
+            if (kind=='enter' and opened) or (kind=='quit' and opened!=item):
+                raise HTTPException(409,'Explanation state changed. Refresh to continue.')
+            attempt = db.execute("""UPDATE attempts SET open_explanation=%s
+                                    WHERE attempt_id=%s RETURNING *""",
+                                 (item if kind=='enter' else None,action.attempt_id)).fetchone()
+        elif kind == 'enter':
             if attempt:
                 return practice_state(db,attempt)
-            attempt = db.execute('''INSERT INTO attempts(attempt_id,user_id,session_id,source,bundle_id)
-                VALUES (%s,%s,%s,%s,%s) RETURNING *''',
-                (action.attempt_id,action.user_id,action.session_id,mode['source'],item)).fetchone()
+            if action.retry_of:
+                parent = db.execute("""SELECT 1 FROM attempts WHERE attempt_id=%s AND user_id=%s
+                    AND session_id=%s AND bundle_id=%s AND score IS NOT NULL AND open_explanation IS NULL""",
+                    (action.retry_of,action.user_id,action.session_id,item)).fetchone()
+                if not parent:
+                    raise HTTPException(409,'Finish reviewing a submitted bundle before retrying')
+            attempt = db.execute("""INSERT INTO attempts(attempt_id,user_id,session_id,source,bundle_id,retry_of)
+                VALUES (%s,%s,%s,%s,%s,%s) RETURNING *""",
+                (action.attempt_id,action.user_id,action.session_id,
+                 'review' if action.retry_of else mode['source'],item,action.retry_of)).fetchone()
         elif not attempt:
             raise HTTPException(409,'Open a bundle first')
         elif attempt['score'] is not None:
@@ -175,5 +216,5 @@ def practice(action: Practice):
         db.execute('''INSERT INTO events(event_id,user_id,session_id,attempt_id,action_type,
                       item_id,user_answer,source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',
                    (action.event_id,action.user_id,action.session_id,action.attempt_id,
-                    kind,item,answer,attempt['source']))
+                    kind,item,answer,'review' if explanation else attempt['source']))
         return practice_state(db,attempt)

@@ -23,6 +23,17 @@ summary{cursor:pointer;font-weight:650}details{margin:20px 0 36px;padding:18px 2
 #result{margin:18px 0;text-align:center;align-items:center}
 #result h2{font-size:30px}
 @media(max-width:500px){#papers article{padding:16px}}
+#review{width:100%;text-align:left}
+#review .answer{border-top:1px solid #e1e5ef;padding:18px 0}
+#review h3{font-size:17px;margin:8px 0}
+#review p{margin:5px 0}
+#review .wrong{color:#a83b18}
+#review .right{color:#087263}
+#result .secondary,#review button{background:#f1efff;color:#4132ae}
+#review button{margin-top:9px;font-size:14px}
+#review .why{background:#f6f7fb;padding:14px;border-left:3px solid #7563dd;line-height:1.7;margin-top:12px}
+#filter[aria-pressed=true]{background:#202658;color:white}
+#result .row{width:100%}
 </style>
 <header><nav><b><i>P</i> Pace English</b><div class="row"><select aria-label="Switch learner" disabled></select><button id="add">+ Learner</button></div></nav></header>
 <main><div id="study"><div class="hero">
@@ -56,7 +67,10 @@ summary{cursor:pointer;font-weight:650}details{margin:20px 0 36px;padding:18px 2
 <div class="row"><button id="prev">Back</button><button id="next">Next →</button><button id="submit">Submit answers</button></div>
 </article>
 </section>
-<article id="result" hidden><small>BUNDLE SUBMITTED</small><h2></h2><p>Your final selections were saved. Expand Session activity to see each change.</p><button id="homeBtn">Return to study home →</button></article>
+<article id="result" hidden><small>BUNDLE SUBMITTED</small><h2></h2>
+<div class="row"><h3>Answer review</h3><button id="filter" class="secondary">Mistakes only</button></div>
+<div id="review"></div>
+<div class="row"><button id="homeBtn" class="secondary">Study home</button><button id="retry">Retry all 3 questions →</button></div></article>
 </div>
 
 <p id="status" role="status"></p>
@@ -77,6 +91,7 @@ async function run(task){
  finally{controls.forEach(el=>el.disabled=false)}
 }
 async function openSession(user_id,session_id=crypto.randomUUID(),mode=null){
+ if(state?.attempt.open_explanation)await closeExplanation();
  const events=await api('/events',{user_id,session_id,event_id:mode?crypto.randomUUID():session_id,source:mode});
  session={user_id,session_id};
  $('#study').hidden=false;$('#practice').hidden=true;state=null;
@@ -104,19 +119,65 @@ function activity(events){
  body.textContent=JSON.stringify(e,null,2);row.append(title,body);return row
  }))
 }
-let state=null,index=0;
+let state=null,index=0,mistakesOnly=false;
 function showBundle(data){
+ if(state?.attempt.attempt_id!==data.attempt.attempt_id)mistakesOnly=false;
  state=data;
  const a=data.attempt,done=a.score!==null;
  $('#study').hidden=true;$('#practice').hidden=false;
- $('#mode').textContent=(a.source==='sprint'?'Practice sprint':'Diagnostic check')+' · Reading';
+ $('#mode').textContent=({sprint:'Practice sprint',diagnosis:'Diagnostic check',review:'Retry'})[a.source]+' · Reading';
  $('#papers').hidden=done;$('#result').hidden=!done;$('#leave').hidden=done;
  activity(data.events);
  if(done){
   $('#result h2').textContent=a.score+' of 3 correct · '+Math.round(100*a.score/3)+'%';
+  drawReview();
   statusLine.textContent='';
  }else draw();
 }
+function drawReview(){
+ const {questions,attempt}=state;
+ $('#filter').hidden=attempt.score===3;
+ $('#filter').setAttribute('aria-pressed',mistakesOnly);
+ $('#filter').textContent=mistakesOnly?'Show all questions':'Mistakes only ('+(3-attempt.score)+')';
+ const rows=[];
+ questions.forEach((q,i)=>{
+  if(mistakesOnly&&q.correct)return;
+  const row=document.createElement('div');row.className='answer';
+  const add=(tag,text,style='')=>{
+   const el=document.createElement(tag);el.textContent=text;el.className=style;row.append(el);return el
+  };
+  const choice=letter=>letter.toUpperCase()+'. '+q.choices['abcd'.indexOf(letter)];
+  add('small','QUESTION '+(i+1)+(q.correct?' · CORRECT':' · INCORRECT'),q.correct?'right':'wrong');
+  add('h3',q.prompt);
+  add('p','Your answer: '+choice(attempt.answers[q.question_id]),q.correct?'right':'wrong');
+  if(!q.correct)add('p','Correct answer: '+choice(q.correct_answer),'right');
+  const button=add('button',q.explanation?'Close explanation':'Show explanation');
+  button.setAttribute('aria-expanded',Boolean(q.explanation));
+  button.onclick=()=>run(async()=>{
+   await closeExplanation();
+   if(!q.explanation)await sendAction('enter',q.explanation_id);
+  });
+  if(q.explanation)add('p',q.explanation,'why');
+  rows.push(row);
+ });
+ $('#review').replaceChildren(...rows);
+}
+async function closeExplanation(){
+ const open=state?.attempt.open_explanation;
+ if(open)await sendAction('quit',open);
+}
+$('#filter').onclick=()=>run(async()=>{
+ await closeExplanation();
+ mistakesOnly=!mistakesOnly;drawReview()
+});
+$('#retry').onclick=()=>run(async()=>{
+ await closeExplanation();
+ const data=await api('/practice',{...session,retry_of:session.attempt_id,attempt_id:crypto.randomUUID(),
+    event_id:crypto.randomUUID(),action_type:'enter',item_id:'b1'});
+ session.attempt_id=data.attempt.attempt_id;
+ sessionStorage.pace=JSON.stringify(session);
+ index=0;showBundle(data);window.scrollTo(0,0)
+});
 function draw(){
  const {attempt,questions}=state,q=questions[index],answers=attempt.answers,count=Object.keys(answers).length;
  sessionStorage.position=String(index);
@@ -155,7 +216,8 @@ function leave(){
  $('#study').hidden=false;$('#practice').hidden=true;state=null;
  statusLine.textContent='Choose a mode to begin a new attempt.';
 }
-$('#leave').onclick=$('#homeBtn').onclick=leave;
+$('#leave').onclick=leave;
+$('#homeBtn').onclick=()=>run(async()=>{await closeExplanation();leave()});
 
 function list(){picker.replaceChildren(...users.map(u=>new Option(u.name+' · '+u.persona,u.user_id)))}
 picker.onchange=()=>run(()=>openSession(picker.value));

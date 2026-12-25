@@ -51,6 +51,8 @@ with app.connect() as db:
             rejected(action_for('submit'))
             app.practice(action_for('enter'))
             app.practice(action_for('enter'))
+            rejected(action_for('enter','e1'))
+            assert 'correct_answer' not in app.resume(attempt,a,session)['questions'][0]
             rejected(action_for('respond','q4','b'),422)
             rejected(action_for('respond','q1','a').model_copy(update={'user_id':b}))
             first=action_for('respond','q1','a')
@@ -73,4 +75,28 @@ with app.connect() as db:
                 ('respond','q2','b'),('respond','q3','a'),('submit','b1',None)]
             assert all(e['source']=='sprint' and e['cursor_time'] is None and
                        e['user_id']==a and e['platform']=='web' for e in events)
-print('Session isolation, answer edits, resume, scoring and submission checks passed')
+            assert [q['correct'] for q in result['questions']]==[True,True,False]
+            assert result['questions'][2]['correct_answer']=='d'
+            rejected(action_for('quit','e3'))
+            visit=action_for('enter','e3')
+            app.practice(visit)
+            assert '9:15' in app.practice(visit)['questions'][2]['explanation']
+            rejected(action_for('quit','e2'))
+            app.practice(action_for('quit','e3'))
+            app.practice(action_for('enter','e3'))
+            app.practice(action_for('quit','e3'))
+            parent=attempt
+            attempt=uuid4()
+            rejected(action_for('enter').model_copy(update={'retry_of':uuid4()}))
+            retry=action_for('enter').model_copy(update={'retry_of':parent})
+            assert app.practice(retry)['attempt']['answers']=={}
+            for item,answer in [('q1','c'),('q2','b'),('q3','d')]:
+                app.practice(action_for('respond',item,answer))
+            result=app.practice(action_for('submit'))
+            assert result['attempt']['score']==3 and result['attempt']['retry_of']==parent
+            assert app.resume(parent,a,session)['attempt']['score']==2
+            review=[e for e in reversed(result['events']) if e['source']=='review']
+            assert [e['action_type'] for e in review]==['enter','quit']*2+['enter','respond','respond','respond','submit']
+            assert all(e['attempt_id']==parent and e['item_id']=='e3' for e in review[:4])
+            assert all(e['attempt_id']==attempt for e in review[4:])
+print('Sessions, submissions, explanation visits and linked retry checks passed')

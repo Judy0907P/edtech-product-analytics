@@ -70,5 +70,31 @@ BEGIN
     ), ADD FOREIGN KEY (attempt_id) REFERENCES attempts;
   END IF;
 END $$;
-CREATE UNIQUE INDEX IF NOT EXISTS attempt_boundaries ON events(attempt_id, action_type)
-  WHERE action_type IN ('enter','submit');
+
+-- A submitted bundle can have several explanation visits and fresh retries.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='attempts'::regclass
+                 AND attname='retry_of' AND NOT attisdropped) THEN
+    ALTER TABLE attempts ADD COLUMN retry_of uuid REFERENCES attempts,
+      ADD COLUMN open_explanation text,
+      DROP CONSTRAINT attempts_source_check,
+      ADD CHECK (source IN ('diagnosis','sprint','review'));
+    ALTER TABLE events DROP CONSTRAINT events_source_check,
+      ADD CHECK (source IN ('diagnosis','sprint','review')),
+      DROP CONSTRAINT practice_actions,
+      ADD CONSTRAINT practice_actions CHECK (
+        (action_type IN ('session_start','mode_selected') AND attempt_id IS NULL
+         AND item_id IS NULL AND user_answer IS NULL)
+        OR (attempt_id IS NOT NULL AND item_id IS NOT NULL AND (
+          (action_type IN ('enter','submit') AND item_id LIKE 'b%' AND user_answer IS NULL)
+          OR (action_type IN ('enter','quit') AND item_id LIKE 'e%' AND user_answer IS NULL)
+          OR (action_type='respond' AND item_id LIKE 'q%' AND user_answer IS NOT NULL
+              AND user_answer IN ('a','b','c','d'))
+        ))
+      );
+    DROP INDEX IF EXISTS attempt_boundaries;
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS bundle_boundaries ON events(attempt_id, action_type)
+  WHERE action_type IN ('enter','submit') AND item_id LIKE 'b%';
