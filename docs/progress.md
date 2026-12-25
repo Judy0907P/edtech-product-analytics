@@ -1,6 +1,6 @@
 # EdTech Product Analytics Lab · Engineering progress
 
-This record covers the historical dashboard and Pace English through **Phase 1D** at commit `99d82b7`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
+This record covers the historical dashboard and Pace English through **Phase 1E** at commit `18c539a`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
 
 ## Where we are
 
@@ -14,8 +14,9 @@ We built the historical dashboard first to learn which actions we needed to capt
 | [Phase 1B](#phase-1b) | Answer three questions, revise choices, resume and submit once | Both modes use the same original bundle |
 | [Phase 1C](#phase-1c) | Inspect answers, filter mistakes, open explanations and retry | Retry covers the full bundle. Review is scoped to the current result |
 | [Phase 1D](#phase-1d) | Two narrated videos, a listening bundle, replay and playback positions | Seeking is visible indirectly. We cannot infer uninterrupted viewing |
+| [Phase 1E](#phase-1e) | Eliminate and restore distractors in reading, listening and retries | Marks apply to one question within one attempt |
 | [Phase 2](#phase-2) | Three historical tabs, cohorts, device segmentation and a KT1 benchmark | Local app ingestion, source selection and formal metric documentation |
-| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1E onward in the app, plus modeling, analyst tools and evaluation |
+| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1F onward in the app, plus modeling, analyst tools and evaluation |
 
 **How to read the tracking sections.** “EdNet-compatible” describes the KT4 column names and the matching actions we use. Phase 0 and Phase 2 read historical data. Phase 1 writes local events with `origin=local_manual`. The two local session actions are extensions. The matching names alone do not provide a working KT4 export or connect the app to the historical dashboard.
 
@@ -97,16 +98,16 @@ Local simulation
 
 **New features** — A versioned event table, a migration that compares old and new rows, and an inspector that shows the seven KT4 fields first.
 
-**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1D. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
+**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1E. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
 
 | KT4 field | Local representation | Example or rule |
 | --- | --- | --- |
 | `timestamp` | PostgreSQL bigint | Unix milliseconds derived from server transaction time. Client click time and network delay are not measured separately |
-| `action_type` | Text with database checks | `enter`, `respond`, `submit`, `quit`, `play_video`, `pause_video`, `play_audio`, `pause_audio` and the local actions `session_start` and `mode_selected` |
+| `action_type` | Text with database checks | `enter`, `respond`, `erase_choice`, `undo_erase_choice`, `submit`, `quit`, `play_video`, `pause_video`, `play_audio`, `pause_audio` and the local actions `session_start` and `mode_selected` |
 | `item_id` | Nullable text | Bundle `b1` or `b2`, question `q1`–`q6`, explanation `e1`–`e6` or lecture `l1`–`l2`. Null for session and mode events |
 | `cursor_time` | Nullable nonnegative bigint | Playback position in milliseconds on play and pause events only. Current clips accept 0–21,000 inclusive |
 | `source` | Nullable text | `diagnosis`, `sprint`, `review` or `archive`. Null on session start |
-| `user_answer` | Nullable text | Lowercase `a`–`d` on responses. Null otherwise |
+| `user_answer` | Nullable text | Lowercase `a`–`d` for the selected, eliminated or restored choice. Null otherwise |
 | `platform` | Text | The current browser app writes `web` |
 
 The API selects those seven fields first. We retain **event_id** for deduplication, **user_id** for ownership, **session_id** for the visit and **attempt_id** for one run through a bundle. **seq** orders stored events, **received_at_utc** retains database timestamp precision, **origin** marks local manual activity and **schema_version** identifies the contract. The attempt table holds retry relationships separately.
@@ -196,7 +197,7 @@ The table uses the actual IDs and source values sent to PostgreSQL. A dash means
 | Select or revise an answer | `respond` | `q4`, `q5` or `q6` | Attempt source | — | Current |
 | Submit all three answers | `submit` | `b2` | Attempt source | — | Current |
 
-Only `respond` carries a `user_answer`. Listening explanations use `e4`–`e6` and follow the Phase 1C review rules. Playback of the same announcement during a retry belongs to the new attempt.
+In this playback example, only `respond` carries a `user_answer`. Listening explanations use `e4`–`e6` and follow the Phase 1C review rules. Playback of the same announcement during a retry belongs to the new attempt.
 
 ### How we built it
 
@@ -223,6 +224,44 @@ The real-time Chrome check produced the following sequence. Positions can vary s
 **Evidence.** The first browser check timed out during seeking under a virtual clock. The real-time run passed. [The rollback checks](../learner/check.py) accepted a 21,000 ms pause, rejected 21,001 ms, verified duplicate event handling, and rejected wrong media types, wrong learner IDs, cross-bundle answers and audio after submission. The live server returned HTTP 206 and the requested 128 bytes for each asset.
 
 **Limits.** The 6,114 ms cursor is where the player stopped. The test deliberately skipped ahead, so it cannot stand for 6,114 ms of viewing. Closing the tab abruptly can omit a pause or quit. The app does not separately track opening a transcript, seeking, or reaching the end. A pause at the end alone cannot prove attention or comprehension.
+
+<a id="phase-1e"></a>
+## Phase 1E · Answer elimination and restoration
+
+**Goal.** Let a learner rule out a distractor without accidentally selecting it. Keep enough history to distinguish a strategy for solving a question from a revision of the answer. Commit `18c539a`.
+
+### New features
+
+- **Eliminate** crosses out an unselected choice. **Restore** makes it selectable again without selecting it. To eliminate the current answer, first choose a different one.
+- Marks survive question navigation and a tab refresh. A retry starts with empty answers and no marks. Reading, listening and review use the same controls.
+- A learner can eliminate several choices. Eliminating every option before answering leaves the question unanswered. Restore one to continue. The app never selects the remaining option automatically.
+
+### EdNet-compatible tracking
+
+A real KT4 sequence for `q3836` contained `erase_choice`, `undo_erase_choice` and then `respond`, each with the letter `a`. This confirmed that the action determines what the letter means. The following example uses local reading question `q1`.
+
+| Learner action | `action_type` | `item_id` | `user_answer` | Answer used for grading |
+| --- | --- | --- | --- | --- |
+| Choose A | `respond` | `q1` | `a` | A |
+| Change to C | `respond` | `q1` | `c` | C |
+| Cross out A | `erase_choice` | `q1` | `a` | C |
+| Restore A | `undo_erase_choice` | `q1` | `a` | C |
+
+All four rows share the learner, session, attempt and study source. Each has its own event ID and a null cursor. There is one answer revision, one elimination and one restoration. Taking the last nonempty `user_answer` would incorrectly grade A. Filter to `respond` first.
+
+### How we built it
+
+1. **Separate the controls.** In [index.html](../learner/index.html), `draw()` renders an answer button and a labeled toggle for each letter. It disables the answer button for crossed-out choices and disables elimination for the selected letter. The control label and strikethrough convey the state without relying on color.
+2. **Save independent state.** [schema.sql](../learner/schema.sql) added `attempts.eliminated` as a JSONB object defaulting to `{}`. For example, `{"q1":["a","b"]}` leaves the same letters available on question 2. The existing `attempts.answers` remains the scoring input.
+3. **Validate the action.** The [practice handler](../learner/app.py) verifies ownership, bundle membership, choice and submission state. It rejects eliminating a selected letter, restoring an available letter, selecting an eliminated choice and editing a submitted attempt.
+4. **Write the event and state together.** Under the attempt row lock, the server adds or removes the letter, stores sorted marks, and removes an empty question entry. It writes the KT4 action in the same transaction. A replay with the same event ID returns the current state without applying the edit twice.
+5. **Restore the correct context.** Resuming an attempt loads its marks from PostgreSQL. A retry creates a new attempt linked to the original, with `source=review`. The earlier attempt retains its own marks and score.
+
+**Evidence.** [Rollback tests](../learner/check.py) covered both bundles, multiple marks, invalid transitions, stale request replay, cross-bundle rejection, exact event order, scoring and clean retries. Chrome selected C, eliminated A, navigated away, refreshed and restored A. C stayed selected. The listening test restored A and then selected it. The migration preserved 24 existing events and two attempts.
+
+**Reproduce it.** Follow the four rows above in Practice sprint, then expand Session activity. Read from oldest to newest. Confirm the last two letters are A while the highlighted answer remains C. Submit, retry and check that no marks carry over.
+
+**Limit.** An elimination event records a learner action. It does not tell us why the learner rejected an option or whether elimination improved accuracy.
 
 <a id="phase-2"></a>
 ## Phase 2 · Historical analytics delivered ahead of the full platform
@@ -287,7 +326,7 @@ The eligible population changes with the window. For a comparison of cumulative 
 
 **New features** — Feature reach, study mode mix, learning paths, answer changes, video position and question-part comparisons.
 
-**EdNet-compatible tracking** — Read resource `enter` events, `respond`, `erase_choice`, `undo_erase_choice`, `play_audio`, `pause_audio`, `play_video` and `pause_video`. Historical elimination events are available even though local elimination controls are pending.
+**EdNet-compatible tracking** — Read resource `enter` events, `respond`, `erase_choice`, `undo_erase_choice`, `play_audio`, `pause_audio`, `play_video` and `pause_video`. The dashboard uses historical eliminations only. The app now produces the same action names in its separate local database.
 
 **Question.** Which resources do learners use, in what order, and how do they revise answers?
 
@@ -326,8 +365,8 @@ Run commands from the repository root. The [setup instructions](../README.md) li
 | `python3 analytics/benchmark.py` then `python3 analytics/build.py` | Generate the KT1 benchmark and full report using local archives | Completed during dashboard development. The later cached render matched the existing HTML byte for byte |
 | `python3 -B -m unittest discover -s tests` | [Three Python tests](../tests/test_metrics.py) cover final choices, duplicate submits, day boundaries, follow-up, transitions and refund matching | All three passed again during this documentation update. They use local Contents and benchmark files |
 | `node tests/test_dashboard.js` | [JavaScript checks](../tests/test_dashboard.js) use lightweight DOM substitutes to exercise three tabs across four filters, reconcile cohorts and check distribution totals | All four selections passed again during this update. This is a logic check, not a visual browser test |
-| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1D, including playback and retry checks. Requires PostgreSQL and permission to create a schema |
-| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Passed during Phases 1B–1D. The temporary browser harness is outside the repository |
+| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1E, including elimination and restoration checks. Requires PostgreSQL and permission to create a schema |
+| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Passed during Phases 1B–1E. The temporary browser harness is outside the repository |
 
 ### Inspect a local attempt yourself
 
@@ -366,14 +405,15 @@ The left join retains session and mode events, which have no attempt. The joined
 | `b75c7a9` | Added three-question practice, resume and scoring | Support multiple responses without double-counting |
 | `41a2261` | Added feedback, explanation visits and retries | Preserve first-attempt results while tracking review behavior |
 | `99d82b7` | Added two narrated lessons, listening questions and playback tracking | Link media positions to the correct lecture or bundle and validate them against the clip duration |
+| `18c539a` | Added choice elimination and restoration | Preserve the selected answer and record each change of strategy |
 
 <a id="remaining-work"></a>
 ## Remaining work
 
 These are planned milestones. No implementation or test result is claimed for them.
 
-- **Phase 1E** is the next approval point. Eliminate and restore answer choices independently of the selected answer.
-- **Phases 1F–1G** cover simulated commerce, exports and reproducible synthetic journeys.
+- **Phase 1F** follows this checkpoint with simulated subscriptions, payments, refunds and coupon redemption.
+- **Phase 1G** covers exports and reproducible synthetic journeys.
 - **Phase 2 completion** requires documented metric contracts and a separate path from local events to source-labeled analytics. The current dashboard reads only historical data.
 - **Phase 3** will investigate a product question and compare a predictive model with a baseline.
 - **Phase 4** will add a read-only analyst assistant grounded in verified metrics.
