@@ -1,6 +1,6 @@
 # EdTech Product Analytics Lab · Engineering progress
 
-This record covers the historical dashboard and Pace English through **Phase 1C** at commit `41a2261`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
+This record covers the historical dashboard and Pace English through **Phase 1D** at commit `99d82b7`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
 
 ## Where we are
 
@@ -13,8 +13,11 @@ We built the historical dashboard first to learn which actions we needed to capt
 | [Event schema v2](#schema-v2) | PostgreSQL and API responses use the seven KT4 names | Native actions and extra metadata still need an export policy |
 | [Phase 1B](#phase-1b) | Answer three questions, revise choices, resume and submit once | Both modes use the same original bundle |
 | [Phase 1C](#phase-1c) | Inspect answers, filter mistakes, open explanations and retry | Retry covers the full bundle. Review is scoped to the current result |
+| [Phase 1D](#phase-1d) | Two narrated videos, a listening bundle, replay and playback positions | Seeking is visible indirectly. We cannot infer uninterrupted viewing |
 | [Phase 2](#phase-2) | Three historical tabs, cohorts, device segmentation and a KT1 benchmark | Local app ingestion, source selection and formal metric documentation |
-| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1D onward in the app, plus modeling, analyst tools and evaluation |
+| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1E onward in the app, plus modeling, analyst tools and evaluation |
+
+**How to read the tracking sections.** “EdNet-compatible” describes the KT4 column names and the matching actions we use. Phase 0 and Phase 2 read historical data. Phase 1 writes local events with `origin=local_manual`. The two local session actions are extensions. The matching names alone do not provide a working KT4 export or connect the app to the historical dashboard.
 
 ### How data moves
 
@@ -34,6 +37,10 @@ Local simulation
 ## Phase 0 · Product and dataset discovery
 
 **Question.** Which records tell us what a learner tried, what they finally submitted and what resources they used?
+
+**New features** — A reproducible download process, a small inspection sample and a full set of verified archives for local analysis.
+
+**EdNet-compatible tracking** — We inspected existing KT4 rows to identify the seven fields and the meaning of each item prefix. We checked that a question response references a question, while listening playback references a bundle. This phase produced no learner events.
 
 ### 0.1 · Inspect the source before designing the app
 
@@ -66,6 +73,10 @@ Local simulation
 
 **Goal.** Make a profile choice persist across refreshes and let the learner inspect what the server recorded. Initial implementation: `f357a94`.
 
+**New features** — Four fictional learner profiles, custom nicknames, session switching, diagnostic and sprint selection, and an expandable event inspector.
+
+**EdNet-compatible tracking** — `session_start` and `mode_selected` are local extensions. A session start leaves `source` empty. A mode selection carries `diagnosis` or `sprint`. Both leave `item_id`, `user_answer`, `cursor_time` and `attempt_id` empty. Count a practice start only once the learner enters a bundle.
+
 | Step | How it works | Why it matters |
 | --- | --- | --- |
 | 1. Start the app | [run.sh](../learner/run.sh) launches Uvicorn on `127.0.0.1:8765`. FastAPI's `lifespan()` applies [schema.sql](../learner/schema.sql) and seeds four stable UUIDs with conflict handling | Restarting the app keeps the existing profiles and data |
@@ -84,13 +95,17 @@ Local simulation
 
 **Decision.** The first implementation used `event_type` and `occurred_at_utc`. We adopted the original KT4 field names to reduce translation work and make local rows easier to compare with the historical CSVs. Commit `6b18984`.
 
+**New features** — A versioned event table, a migration that compares old and new rows, and an inspector that shows the seven KT4 fields first.
+
+**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1D. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
+
 | KT4 field | Local representation | Example or rule |
 | --- | --- | --- |
 | `timestamp` | PostgreSQL bigint | Unix milliseconds derived from server transaction time. Client click time and network delay are not measured separately |
-| `action_type` | Text with database checks | `enter`, `respond`, `submit`, `quit`, plus local `session_start` and `mode_selected` |
-| `item_id` | Nullable text | Bundle `b1`, question `q1` or explanation `e1`. Null for session and mode events |
-| `cursor_time` | Nullable nonnegative bigint | Reserved for media. Null in the implemented learner flows |
-| `source` | Nullable text | `diagnosis`, `sprint` or `review`. Null on session start |
+| `action_type` | Text with database checks | `enter`, `respond`, `submit`, `quit`, `play_video`, `pause_video`, `play_audio`, `pause_audio` and the local actions `session_start` and `mode_selected` |
+| `item_id` | Nullable text | Bundle `b1` or `b2`, question `q1`–`q6`, explanation `e1`–`e6` or lecture `l1`–`l2`. Null for session and mode events |
+| `cursor_time` | Nullable nonnegative bigint | Playback position in milliseconds on play and pause events only. Current clips accept 0–21,000 inclusive |
+| `source` | Nullable text | `diagnosis`, `sprint`, `review` or `archive`. Null on session start |
 | `user_answer` | Nullable text | Lowercase `a`–`d` on responses. Null otherwise |
 | `platform` | Text | The current browser app writes `web` |
 
@@ -102,6 +117,10 @@ The API selects those seven fields first. We retain **event_id** for deduplicati
 ## Phase 1B · Multi-question practice and reliable scoring
 
 **Goal.** Let a learner move among three questions, change answers and submit one attempt. We chose a shared reading passage to exercise the relationship between a bundle and multiple questions. Commit `b75c7a9`.
+
+**New features** — A three-question reading bundle with numbered navigation, saved answers, revision history, refresh recovery and one final score.
+
+**EdNet-compatible tracking** — `enter` opens `b1`. Each changed choice writes `respond` with `q1`–`q3` and a lowercase `user_answer`. `submit` closes `b1`. The attempt ID stays constant. Navigation and refresh do not create extra responses.
 
 ### From a click to a score
 
@@ -134,6 +153,10 @@ The following local example mirrors the checked flow. Each row has its own event
 
 **Goal.** Make feedback actionable while preserving evidence of the first attempt. Commit `41a2261`.
 
+**New features** — Per-question feedback, a Mistakes only filter, explanations and a full retry that preserves the first score.
+
+**EdNet-compatible tracking** — Opening and closing an explanation writes `enter` and `quit` on its explanation ID with `source=review`. The visit belongs to the submitted attempt. A retry writes a fresh bundle `enter`, question responses and a `submit`, all with `source=review`. The local `retry_of` field links attempts. Filtering alone has no dedicated action.
+
 1. **Reveal feedback after scoring.** Once `score` is set, `practice_state()` adds correctness, the correct letter and an explanation ID to each question. A score of zero still counts as submitted. The browser shows both answers for a mistake.
 2. **Focus review.** `drawReview()` filters to incorrect questions when the learner selects Mistakes only. This is a display filter. It never edits the saved answers or reduces the size of a retry. A perfect result hides the filter.
 3. **Record an explanation visit.** Opening the explanation for question 3 sends `enter e3` with the submitted attempt ID. The server stores `open_explanation` and returns the requested text. Closing it sends `quit e3`. The source is `review` even when the original attempt was a sprint.
@@ -144,10 +167,71 @@ The following local example mirrors the checked flow. Each row has its own event
 
 **Interpretation.** A higher retry score demonstrates that the learner changed the submitted answers. Repeating the same questions after seeing feedback cannot establish a lasting learning gain.
 
+<a id="phase-1d"></a>
+## Phase 1D · Video lectures, listening practice and multimedia tracking
+
+**Goal.** Let learners study a listening skill, apply it to a spoken announcement and inspect how the player records their actions. Commit `99d82b7`.
+
+### New features
+
+| Resource | What the learner can do | Why we included it |
+| --- | --- | --- |
+| [Spot a schedule change](../learner/media/l1.mp4) · `l1` | Watch a meeting move from 10:00 to 11:00 and read the transcript | Learn to recognize a correction signaled by “but” |
+| [A quarter of an hour](../learner/media/l2.mp4) · `l2` | Work backward from an 8:30 departure to an 8:15 arrival | Practice converting a time expression into a concrete arrival time |
+| [Hotel announcement](../learner/media/b2.wav) · `b2` | Replay one announcement while answering three questions, review mistakes and retry | Apply both clues to a new situation. The third question checks a separate detail |
+
+### EdNet-compatible tracking
+
+The table uses the actual IDs and source values sent to PostgreSQL. A dash means the field is null. All rows belong to the current learner and session.
+
+| Learner action | `action_type` | `item_id` | `source` | `cursor_time` | Attempt |
+| --- | --- | --- | --- | --- | --- |
+| Open a lecture | `enter` | `l1` or `l2` | `archive` | — | — |
+| Start or resume video | `play_video` | Lecture ID | `archive` | Current position in ms | — |
+| Pause or reach the video end | `pause_video` | Lecture ID | `archive` | Current position in ms | — |
+| Leave via the app | `quit` | Lecture ID | `archive` | — | — |
+| Start listening practice | `enter` | `b2` | `sprint` or `review` | — | New |
+| Play or resume the announcement | `play_audio` | `b2` | Attempt source | Current position in ms | Current |
+| Pause or reach the audio end | `pause_audio` | `b2` | Attempt source | Current position in ms | Current |
+| Select or revise an answer | `respond` | `q4`, `q5` or `q6` | Attempt source | — | Current |
+| Submit all three answers | `submit` | `b2` | Attempt source | — | Current |
+
+Only `respond` carries a `user_answer`. Listening explanations use `e4`–`e6` and follow the Phase 1C review rules. Playback of the same announcement during a retry belongs to the new attempt.
+
+### How we built it
+
+1. **Prepare the media.** We wrote the English examples, generated speech with Sound and split the recording into three 21-second clips. We rendered illustrated text slides with Pillow and encoded the two narrated MP4s with FFmpeg. The announcement is a separate WAV. We checked the durations with ffprobe and reviewed the final audio and lesson frames. The repository contains the finished assets. The one-off production scripts are outside the repository.
+2. **Serve known items.** The `MEDIA` mapping in [app.py](../learner/app.py) pairs each ID with a filename and measured duration. `GET /media/{item_id}` serves only those files. HTTP byte ranges let the browser seek. Fetching the file alone does not count as playing it.
+3. **Reuse practice logic.** The `BUNDLES` mapping separates reading `b1` from listening `b2`. The server selects the question set from the stored attempt and rejects items from another bundle. The listening panel keeps one audio element across all three questions. A retry starts the same bundle with blank answers and resets the recording.
+4. **Capture actual player transitions.** In [index.html](../learner/index.html), `watch()` listens for browser `playing`, `pause` and `ended` events. A flag suppresses repeated notifications of the same state. The handler rounds `currentTime × 1000` to an integer. A seek changes the position observed at the next play or pause. It creates no separate seek event.
+5. **Preserve write order.** `track()` captures IDs before scheduling the request and queues writes in order. Closing a playing lecture pauses it and waits for pending playback writes before sending `quit`. Submitting a listening exercise similarly stops the audio first. The inspector shows seconds for readability and raw milliseconds in expanded JSON.
+6. **Validate before saving.** `POST /playback` checks event identity, media type, session ownership and cursor bounds. Video play, pause and quit require an open lecture. Audio requires an unsubmitted `b2` attempt owned by the same learner and session. The [database constraints](../learner/schema.sql) restrict action and item combinations and require positions only on playback actions. Server-side duration checks reject values above the clip length.
+7. **Preserve existing records.** The migration compared snapshots before and after the schema change. All 24 existing events and two attempts were preserved. Those counts describe the migration checkpoint. New media interactions continue to use schema version 2.
+
+### Worked example · A seek followed by a retry
+
+The real-time Chrome check produced the following sequence. Positions can vary slightly with browser timing.
+
+| Step | Recorded evidence | What it demonstrates |
+| --- | --- | --- |
+| Open lesson 1, play, seek and leave | `enter l1 → play_video 0 → pause_video 6114 → quit l1` | The player captured the new cursor before exiting |
+| Repeat with lesson 2 | `enter l2 → play_video 0 → pause_video 6119 → quit l2` | The second visit used its own lecture ID |
+| Start the exercise and seek | `mode_selected → enter b2 → play_audio 0 → pause_audio 4010` | The audio position belongs to the listening attempt |
+| Answer and submit | `respond q4=d → respond q5=b → respond q6=a → submit b2` | The revised departure is 2:30, the meeting time is 2:15 and guests need their room key. The score was 3/3 |
+| Retry | `enter b2` on a fresh attempt with `source=review` | The retry retained listening content and left the original submission intact |
+
+**Evidence.** The first browser check timed out during seeking under a virtual clock. The real-time run passed. [The rollback checks](../learner/check.py) accepted a 21,000 ms pause, rejected 21,001 ms, verified duplicate event handling, and rejected wrong media types, wrong learner IDs, cross-bundle answers and audio after submission. The live server returned HTTP 206 and the requested 128 bytes for each asset.
+
+**Limits.** The 6,114 ms cursor is where the player stopped. The test deliberately skipped ahead, so it cannot stand for 6,114 ms of viewing. Closing the tab abruptly can omit a pause or quit. The app does not separately track opening a transcript, seeking, or reaching the end. A pause at the end alone cannot prove attention or comprehension.
+
 <a id="phase-2"></a>
 ## Phase 2 · Historical analytics delivered ahead of the full platform
 
 **Goal.** Answer product questions using observed behavior before building the entire learner app. We expanded a sample dashboard into a full KT4 report with three tabs and a separate KT1 benchmark. Commit `d0724aa` brought the scripts, template and tests into the organized repository.
+
+**New features** — A standalone dashboard with behavior, learning and commercial tabs, device filters, daily activity inspection and monthly cohort heatmaps.
+
+**EdNet-compatible tracking** — This report reads historical KT4 actions and a separate KT1 reference. Its metrics are derived from events. It writes no new learner events and does not query the local PostgreSQL app.
 
 ### 2.0 · Build the historical report
 
@@ -164,6 +248,10 @@ The following local example mirrors the checked flow. Each row has its own event
 **Full-build scope.** The report covers 297,915 KT4 learners and 131,441,538 events. KT1 contributes a separate benchmark of 95,293,926 response rows from 784,309 files. The KT1 benchmark stays fixed when a KT4 device filter changes. All figures below use the All learners selection.
 
 ### 2A · User behavior and funnel analytics
+
+**New features** — Daily activity, activation, repeat-practice milestones, engagement, friction indicators, device comparisons and retention cohorts.
+
+**EdNet-compatible tracking** — Use every timestamped action for activity and return windows. Reconstruct bundle attempts from bundle `enter`, question `respond` and bundle `submit`. Infer historical sessions with a 30-minute gap because historical rows lack the local `session_id`.
 
 **Question.** Do learners reach a meaningful practice milestone, repeat it and come back on later days?
 
@@ -197,6 +285,10 @@ The eligible population changes with the window. For a comparison of cumulative 
 
 ### 2B · Learning features and educational behavior
 
+**New features** — Feature reach, study mode mix, learning paths, answer changes, video position and question-part comparisons.
+
+**EdNet-compatible tracking** — Read resource `enter` events, `respond`, `erase_choice`, `undo_erase_choice`, `play_audio`, `pause_audio`, `play_video` and `pause_video`. Historical elimination events are available even though local elimination controls are pending.
+
 **Question.** Which resources do learners use, in what order, and how do they revise answers?
 
 1. **Measure reach separately from volume.** Divide unique users of a feature by the selected population. For example, 108,102 learners opened explanations 15,853,221 times. Report both numbers so frequent visitors do not dominate adoption. We cannot identify everyone who saw an offer to open an explanation.
@@ -208,6 +300,10 @@ The eligible population changes with the window. For a comparison of cumulative 
 7. **Compare question parts.** Show KT4 final-answer accuracy beside KT1 accuracy for each of seven parts. The KT1 long-response share counts elapsed times of at least 60,000 ms among positive durations. Questions in one bundle may share elapsed time, so summing them can overstate total study time.
 
 ### 2C · Commercial analytics
+
+**New features** — Conversion windows, repeat buying, payment timing, approximate refund matching, product rankings and coupon comparisons.
+
+**EdNet-compatible tracking** — Read historical `pay`, `refund` and `enroll_coupon` events by learner, time and item. Local purchases and refunds are still planned. No price is inferred from an item ID.
 
 **Question.** How many learners pay, how often do they pay again and what can we establish about refunds?
 
@@ -230,8 +326,8 @@ Run commands from the repository root. The [setup instructions](../README.md) li
 | `python3 analytics/benchmark.py` then `python3 analytics/build.py` | Generate the KT1 benchmark and full report using local archives | Completed during dashboard development. The later cached render matched the existing HTML byte for byte |
 | `python3 -B -m unittest discover -s tests` | [Three Python tests](../tests/test_metrics.py) cover final choices, duplicate submits, day boundaries, follow-up, transitions and refund matching | All three passed again during this documentation update. They use local Contents and benchmark files |
 | `node tests/test_dashboard.js` | [JavaScript checks](../tests/test_dashboard.js) use lightweight DOM substitutes to exercise three tabs across four filters, reconcile cohorts and check distribution totals | All four selections passed again during this update. This is a logic check, not a visual browser test |
-| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed in Phase 1C. Requires PostgreSQL and permission to create a schema |
-| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry | Passed during Phases 1B and 1C. The temporary browser harness is outside the repository |
+| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1D, including playback and retry checks. Requires PostgreSQL and permission to create a schema |
+| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Passed during Phases 1B–1D. The temporary browser harness is outside the repository |
 
 ### Inspect a local attempt yourself
 
@@ -242,7 +338,7 @@ Run commands from the repository root. The [setup instructions](../README.md) li
 5. Expand Session activity. Read from the bottom upward because the newest event appears first. For the full history, run `psql -h /tmp -d pace_learner_lab` and use this read-only query. Replace the placeholder with the session UUID shown in the inspector.
 
 ```sql
-SELECT e.seq, e."timestamp", e.action_type, e.item_id, e.user_answer,
+SELECT e.seq, e."timestamp", e.action_type, e.item_id, e.cursor_time, e.user_answer,
        e.source, e.attempt_id, a.retry_of, a.score AS current_attempt_score
 FROM events AS e
 LEFT JOIN attempts AS a ON a.attempt_id = e.attempt_id
@@ -251,6 +347,13 @@ ORDER BY e.seq;
 ```
 
 The left join retains session and mode events, which have no attempt. The joined score is the attempt's current value. It repeats on earlier event rows because the query joins to the final stored state. Count submissions using the action type, and never sum the repeated scores.
+
+### Inspect playback yourself
+
+1. In [Pace English](http://127.0.0.1:8765/), choose **Spot a schedule change**. Play, pause, drag to a later time, resume and return to the library.
+2. Expand **Session activity**. Find two `play_video` rows for `l1`. Compare their positions. Check that the in-app exit recorded `quit` with a null cursor.
+3. Select **Listen to a hotel announcement**. Play, pause and resume it while answering the questions. Use the query above to check that the audio events and question responses share one attempt ID. The earlier lecture rows should have no attempt ID.
+4. Retry after submitting. Compare the new attempt ID and `retry_of` with the original. The new audio events should use `source=review`.
 
 ## Repository and delivery history
 
@@ -262,14 +365,15 @@ The left join retains session and mode events, which have no attempt. The joined
 | `d0724aa` | Organized analytics, scripts, tests, documentation and ignore rules | Keep reproducible source in Git and local data outside it |
 | `b75c7a9` | Added three-question practice, resume and scoring | Support multiple responses without double-counting |
 | `41a2261` | Added feedback, explanation visits and retries | Preserve first-attempt results while tracking review behavior |
+| `99d82b7` | Added two narrated lessons, listening questions and playback tracking | Link media positions to the correct lecture or bundle and validate them against the clip duration |
 
 <a id="remaining-work"></a>
 ## Remaining work
 
 These are planned milestones. No implementation or test result is claimed for them.
 
-- **Phase 1D** is the next approval point. Capture lecture and listening playback actions with valid media positions. The historical dashboard already analyzes these signals, while the local player remains to be built.
-- **Phases 1E–1G** cover choice elimination, simulated commerce, exports and reproducible synthetic journeys.
+- **Phase 1E** is the next approval point. Eliminate and restore answer choices independently of the selected answer.
+- **Phases 1F–1G** cover simulated commerce, exports and reproducible synthetic journeys.
 - **Phase 2 completion** requires documented metric contracts and a separate path from local events to source-labeled analytics. The current dashboard reads only historical data.
 - **Phase 3** will investigate a product question and compare a predictive model with a baseline.
 - **Phase 4** will add a read-only analyst assistant grounded in verified metrics.
