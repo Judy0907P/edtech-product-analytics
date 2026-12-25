@@ -1,6 +1,6 @@
 # EdTech Product Analytics Lab · Engineering progress
 
-This record covers the historical dashboard and Pace English through **Phase 1E** at commit `18c539a`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
+This record covers the historical dashboard and Pace English through **Phase 1F** at commit `24b53e6`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
 
 ## Where we are
 
@@ -15,8 +15,9 @@ We built the historical dashboard first to learn which actions we needed to capt
 | [Phase 1C](#phase-1c) | Inspect answers, filter mistakes, open explanations and retry | Retry covers the full bundle. Review is scoped to the current result |
 | [Phase 1D](#phase-1d) | Two narrated videos, a listening bundle, replay and playback positions | Seeking is visible indirectly. We cannot infer uninterrupted viewing |
 | [Phase 1E](#phase-1e) | Eliminate and restore distractors in reading, listening and retries | Marks apply to one question within one attempt |
+| [Phase 1F](#phase-1f) | Simulated subscriptions, refunds, coupon access and premium score history | No prices, real payments or automatic renewals |
 | [Phase 2](#phase-2) | Three historical tabs, cohorts, device segmentation and a KT1 benchmark | Local app ingestion, source selection and formal metric documentation |
-| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1F onward in the app, plus modeling, analyst tools and evaluation |
+| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1G onward in the app, plus modeling, analyst tools and evaluation |
 
 **How to read the tracking sections.** “EdNet-compatible” describes the KT4 column names and the matching actions we use. Phase 0 and Phase 2 read historical data. Phase 1 writes local events with `origin=local_manual`. The two local session actions are extensions. The matching names alone do not provide a working KT4 export or connect the app to the historical dashboard.
 
@@ -98,17 +99,17 @@ Local simulation
 
 **New features** — A versioned event table, a migration that compares old and new rows, and an inspector that shows the seven KT4 fields first.
 
-**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1E. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
+**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1F. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
 
 | KT4 field | Local representation | Example or rule |
 | --- | --- | --- |
 | `timestamp` | PostgreSQL bigint | Unix milliseconds derived from server transaction time. Client click time and network delay are not measured separately |
-| `action_type` | Text with database checks | `enter`, `respond`, `erase_choice`, `undo_erase_choice`, `submit`, `quit`, `play_video`, `pause_video`, `play_audio`, `pause_audio` and the local actions `session_start` and `mode_selected` |
-| `item_id` | Nullable text | Bundle `b1` or `b2`, question `q1`–`q6`, explanation `e1`–`e6` or lecture `l1`–`l2`. Null for session and mode events |
+| `action_type` | Text with database checks | `enter`, `respond`, `erase_choice`, `undo_erase_choice`, `submit`, `quit`, `play_video`, `pause_video`, `play_audio`, `pause_audio`, `pay`, `refund`, `enroll_coupon` and the local actions `session_start` and `mode_selected` |
+| `item_id` | Nullable text | Bundle `b1` or `b2`, question `q1`–`q6`, explanation `e1`–`e6` or lecture `l1`–`l2`. Commercial actions use `p89`, `p17` or `c29`. Null for session and mode events |
 | `cursor_time` | Nullable nonnegative bigint | Playback position in milliseconds on play and pause events only. Current clips accept 0–21,000 inclusive |
-| `source` | Nullable text | `diagnosis`, `sprint`, `review` or `archive`. Null on session start |
+| `source` | Nullable text | `diagnosis`, `sprint`, `review` or `archive`. Null on session start and commercial events |
 | `user_answer` | Nullable text | Lowercase `a`–`d` for the selected, eliminated or restored choice. Null otherwise |
-| `platform` | Text | The current browser app writes `web` |
+| `platform` | Text | The browser writes `web` except on commercial events, where it is null |
 
 The API selects those seven fields first. We retain **event_id** for deduplication, **user_id** for ownership, **session_id** for the visit and **attempt_id** for one run through a bundle. **seq** orders stored events, **received_at_utc** retains database timestamp precision, **origin** marks local manual activity and **schema_version** identifies the contract. The attempt table holds retry relationships separately.
 
@@ -263,6 +264,54 @@ All four rows share the learner, session, attempt and study source. Each has its
 
 **Limit.** An elimination event records a learner action. It does not tell us why the learner rejected an option or whether elimination improved accuracy.
 
+<a id="phase-1f"></a>
+## Phase 1F · Simulated subscriptions, purchases, refunds and coupons
+
+**Goal.** Generate realistic commercial event sequences without collecting financial information. Use the same learner across sessions so a purchase changes what the learner can access. Commit `24b53e6`.
+
+### New features
+
+- **Free and Premium.** Reading, listening, videos and feedback stay free. Premium unlocks up to ten recent submitted scores across sessions. Noah has permanent preview access without a fabricated payment. Use a free learner for simulations.
+- **Fixed-term passes.** Choose a 30-day or 90-day pass. Only one paid pass can be active. The app calculates access when membership is read. It never bills or renews automatically.
+- **Coupons.** A free learner can redeem `PACE7` once for seven days. Buying during the trial adds the pass duration to the coupon end date. A refund removes only the paid extension.
+- **Two views.** Pass activity shows the learner’s ledger across sessions. Session activity shows the latest 20 events of the current visit, including successful commercial transitions.
+
+### EdNet-compatible tracking
+
+We checked actual KT4 payment, refund and enrollment rows and matched IDs to durations in Contents. The local coupon code and entitlement rules are simulation choices.
+
+| Action | `action_type` | `item_id` | Local effect |
+| --- | --- | --- | --- |
+| Buy 30 days | `pay` | `p89` | Grant 30 days of Premium |
+| Buy 90 days | `pay` | `p17` | Grant 90 days of Premium |
+| Reverse an active purchase | `refund` | Same pass ID as purchase | Link to a specific purchase via the local ledger’s `refund_of` |
+| Redeem PACE7 | `enroll_coupon` | `c29` | Grant seven days once per learner |
+
+All four cases leave `source`, `platform`, `user_answer`, `cursor_time` and `attempt_id` empty. Local rows retain their event, learner and session IDs. A coupon code is validated in the request. The event stores only the coupon item ID. Rejected actions do not contribute to conversion or refund counts.
+
+### How we built it
+
+1. **Read the learner’s state.** [The membership API](../learner/app.py) checks the session owner, joins each transaction to its refund and compares expiry with the database clock. It returns score history only for a qualifying learner.
+2. **Validate transitions.** The server locks the learner row before a write, preventing concurrent tabs from both buying an active pass. It checks the product ID, coupon eligibility or active purchase reference. Replaying the same event ID returns current state. Reusing it for different data is rejected.
+3. **Keep records consistent.** [The schema](../learner/schema.sql) gives each ledger record the same UUID as its event. Both inserts share one transaction. A unique refund reference prevents two refunds of one purchase. A partial unique index prevents coupon reuse even after expiry.
+4. **Show the result.** [The browser](../learner/index.html) refreshes access, expiry, score history and both activity views from the server response. Refreshing the page or switching profiles reloads the correct learner’s state.
+5. **Preserve existing work.** The live migration compared and preserved 24 events, two attempts and four profiles. A read-only check confirmed there were no test transactions in the live ledger.
+
+### Worked example · Buy, refund and keep a trial
+
+| Step | Expected result | Expected commercial event |
+| --- | --- | --- |
+| Choose a free profile and submit a practice bundle | History stays locked | None |
+| Buy 30 days, then refresh | Premium persists and shows the submitted score | One `pay p89` |
+| Refund the 30-day purchase | Access returns to Free | `refund p89` |
+| Try an invalid code, then redeem PACE7 | Only the valid code grants access | One `enroll_coupon c29` |
+| Buy 90 days | Expiry extends 90 days beyond the trial | `pay p17` |
+| Refund the 90-day purchase | Remaining trial access survives | `refund p17` |
+
+**Evidence.** Chrome verified the five-event sequence, reload persistence, invalid code handling, Noah’s preview and a new free profile. [Rollback tests](../learner/check.py) also checked mismatched learners, repeated requests, second purchases, wrong refund references, coupon reuse, expiry, null KT4 fields and preservation of the original coupon end date.
+
+**Interpretation.** This journey has two purchases, one distinct payer, two refunds and one coupon redemption. A refund does not erase the earlier purchase event. The explicit local refund link allows exact pairing. Historical KT4 can only support approximate pairing by learner, product and time. Neither source supplies actual revenue here.
+
 <a id="phase-2"></a>
 ## Phase 2 · Historical analytics delivered ahead of the full platform
 
@@ -342,7 +391,7 @@ The eligible population changes with the window. For a comparison of cumulative 
 
 **New features** — Conversion windows, repeat buying, payment timing, approximate refund matching, product rankings and coupon comparisons.
 
-**EdNet-compatible tracking** — Read historical `pay`, `refund` and `enroll_coupon` events by learner, time and item. Local purchases and refunds are still planned. No price is inferred from an item ID.
+**EdNet-compatible tracking** — Read historical `pay`, `refund` and `enroll_coupon` events by learner, time and item. The separate local simulator records these actions under its own learner IDs. No price is inferred from an item ID.
 
 **Question.** How many learners pay, how often do they pay again and what can we establish about refunds?
 
@@ -365,8 +414,8 @@ Run commands from the repository root. The [setup instructions](../README.md) li
 | `python3 analytics/benchmark.py` then `python3 analytics/build.py` | Generate the KT1 benchmark and full report using local archives | Completed during dashboard development. The later cached render matched the existing HTML byte for byte |
 | `python3 -B -m unittest discover -s tests` | [Three Python tests](../tests/test_metrics.py) cover final choices, duplicate submits, day boundaries, follow-up, transitions and refund matching | All three passed again during this documentation update. They use local Contents and benchmark files |
 | `node tests/test_dashboard.js` | [JavaScript checks](../tests/test_dashboard.js) use lightweight DOM substitutes to exercise three tabs across four filters, reconcile cohorts and check distribution totals | All four selections passed again during this update. This is a logic check, not a visual browser test |
-| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1E, including elimination and restoration checks. Requires PostgreSQL and permission to create a schema |
-| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Passed during Phases 1B–1E. The temporary browser harness is outside the repository |
+| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1F, including membership and refund checks. Requires PostgreSQL and permission to create a schema |
+| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Passed during Phases 1B–1F. The temporary browser harness is outside the repository |
 
 ### Inspect a local attempt yourself
 
@@ -406,13 +455,13 @@ The left join retains session and mode events, which have no attempt. The joined
 | `41a2261` | Added feedback, explanation visits and retries | Preserve first-attempt results while tracking review behavior |
 | `99d82b7` | Added two narrated lessons, listening questions and playback tracking | Link media positions to the correct lecture or bundle and validate them against the clip duration |
 | `18c539a` | Added choice elimination and restoration | Preserve the selected answer and record each change of strategy |
+| `24b53e6` | Added simulated passes, linked refunds and coupons | Test access changes and commercial tracking without real billing |
 
 <a id="remaining-work"></a>
 ## Remaining work
 
 These are planned milestones. No implementation or test result is claimed for them.
 
-- **Phase 1F** follows this checkpoint with simulated subscriptions, payments, refunds and coupon redemption.
 - **Phase 1G** covers exports and reproducible synthetic journeys.
 - **Phase 2 completion** requires documented metric contracts and a separate path from local events to source-labeled analytics. The current dashboard reads only historical data.
 - **Phase 3** will investigate a product question and compare a predictive model with a baseline.
