@@ -68,6 +68,7 @@ audio{width:100%}
 .historyTitle{margin-top:16px}
 #reloadPlan{font-size:13px}
 @media(max-width:500px){.simulation{float:none;display:block;width:fit-content;margin-top:6px}}
+#inspect{color:#5141cc;font-weight:650;text-decoration:none;padding:12px 0}
 </style>
 <header><nav><b><i>P</i> Pace English</b><div class="row"><select aria-label="Switch learner"></select><button id="add">+ Learner</button></div></nav></header>
 <main><div id="study"><div class="hero">
@@ -147,7 +148,7 @@ audio{width:100%}
 </div>
 
 <p id="warning" role="alert"></p><p id="status" role="status"></p>
-<details open><summary>Session activity &nbsp; <small>Local simulation</small></summary><small id="sid"></small><div id="log"></div></details></main>
+<div class="row"><h2>Activity</h2><a id="inspect" href="/inspector" target="_blank" rel="noopener">Inspect history &amp; export ↗</a></div><details open><summary>Session activity &nbsp; <small>Local simulation</small></summary><small id="sid"></small><div id="log"></div></details></main>
 <dialog><form><h2>Create a practice profile</h2><label>Nickname<input required maxlength="32" placeholder="Use a fictional name"></label><div class="row"><button type="button" id="cancel">Cancel</button><button>Create learner</button></div></form></dialog>
 <script>
 const $=s=>document.querySelector(s), picker=$('select'),statusLine=$('#status'),dialog=$('dialog');
@@ -308,6 +309,7 @@ async function openSession(user_id,session_id=crypto.randomUUID(),mode=null,bund
  }
 }
 function activity(events){
+ $('#inspect').href='/inspector?user_id='+session.user_id;
  $('#sid').textContent='Session '+session.session_id+' · Latest 20 events, newest first';
  $('#log').replaceChildren(...events.map(e=>{
  const row=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre');

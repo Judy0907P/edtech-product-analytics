@@ -1,4 +1,5 @@
 """Exercise session isolation in a rollback-only PostgreSQL schema."""
+import csv, io
 from contextlib import nullcontext
 from unittest.mock import patch
 from uuid import uuid4
@@ -229,4 +230,24 @@ with app.connect() as db:
             db.execute("UPDATE pass_transactions SET expires_at=now()-interval '1 second' WHERE item_id='c29'")
             assert not app.membership(a,session)['premium']
             denied(commerce('enroll_coupon','c29',code='PACE7'))
-print('Practice, media, elimination, membership, refund, coupon and expiration checks passed')
+
+            # A manual snapshot includes older sessions and original event IDs.
+            more=uuid4()
+            app.record(app.Action(user_id=a,session_id=more,event_id=more))
+            def inspect(uid):
+                return app.inspection(app.Response(),'local_manual',uid)
+            history=inspect(a)
+            native=list(csv.DictReader(io.StringIO(history['files']['native'])))
+            expected=db.execute('SELECT event_id FROM events WHERE user_id=%s ORDER BY seq',(a,)).fetchall()
+            assert [r['event_id'] for r in native]==[str(r['event_id']) for r in expected]
+            assert all(r['origin']=='local_manual' and r['user_id']==str(a) for r in native)
+            assert len(native)>20 and {r['session_id'] for r in native}=={str(session),str(more)}
+            assert any(r['refund_of']==str(purchase.event_id) for r in native)
+            assert any(r['retry_of'] for r in native)
+            assert inspect(b)['counts']==dict(native=1,kt4=0,kt1=0)
+            assert history['counts']['kt1']==3*db.execute(
+                'SELECT count(*) AS n FROM attempts WHERE user_id=%s AND score IS NOT NULL',(a,)).fetchone()['n']
+            generated=app.inspection(app.Response(),'synthetic',scenario='full',seed=42,start_ms=1735689600000)
+            assert generated['counts']==dict(native=35,kt4=31,kt1=9)
+            assert inspect(a)['files']==history['files']
+print('Practice, media, commerce, manual trace and synthetic isolation checks passed')

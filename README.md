@@ -82,3 +82,19 @@ node tests/test_dashboard.js
 
 - [Project plan and working agreement](EdTech_Product_Analytics_Project_Plan.md)
 - [Progress and test evidence](docs/progress.md)
+
+## Inspect and export Pace events
+
+With Pace running, open the [event inspector](http://127.0.0.1:8765/inspector). Select a fictional learner to inspect their PostgreSQL history across sessions. Open a row to match its sequence number and event ID to the CSV row numbers. Filters and pagination affect the preview only. Downloads contain the full loaded snapshot.
+
+For a repeatable demo, select synthetic activity, the full journey, seed 42 and January 1, 2025 UTC. Expect 35 native events, 31 KT4 actions and 9 KT1 answers. Compare with abandonment to see why an open attempt has responses but no KT1 answers. Synthetic journeys run in memory and leave profiles, scores and passes unchanged.
+
+| CSV | What each row represents |
+|---|---|
+| Native | One recorded event with local identifiers, origin and available retry or refund links. Check the inspector for missing starts, duplicate IDs, open attempts and timestamps moving backward. |
+| KT4 | One mapped action, including answer changes, media controls and simulated transactions. Session starts, mode selections, duplicate IDs after the first occurrence and invalid media positions are omitted. |
+| KT1 | One final answer per question in a complete submission. The submission timestamp and solving ID are shared. Elapsed time is the entire bundle duration in milliseconds repeated on each row. Count it once per solving ID. |
+
+Keep the filenames. They identify the learner and origin because the EdNet-style headers omit both. These files contain local examples and must stay separate from historical EdNet data.
+
+Run `python3 -B -m unittest discover -s tests` for unit tests and `.venv/bin/python -B -m learner.check` for PostgreSQL checks in a temporary schema with rollback.

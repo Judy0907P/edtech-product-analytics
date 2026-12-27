@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event inspector · Pace English</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui;color:#202849;background:#f5f6fb}
+main,nav{max-width:1270px;padding:0 4%;margin:auto}header{background:#202456;color:white}nav,.line,form,.tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+nav{padding-block:17px;font-size:17px}a{color:inherit}nav a{font-size:14px}
+h1{font-size:30px;letter-spacing:-1px;margin:25px 0 3px}h2{margin:0;font-size:18px}
+p,small,label{color:#56647f}p{margin:6px 0 16px}small{font-size:13px}
+section,form{border:1px solid #e2e5ef;border-radius:17px;background:white;padding:20px;margin-bottom:17px}
+form,.tools{justify-content:flex-start;align-items:end}label{display:grid;gap:5px;max-width:100%;font-weight:550}
+button,input,select,.downloads a{font:inherit;color:#232855;border:1px solid #d9deec;border-radius:9px;background:white;padding:9px 12px;max-width:100%;min-width:0}
+button,.downloads a{cursor:pointer;font-weight:600;text-decoration:none}button:hover,.downloads a:hover{border-color:#5445d9}
+button:disabled{opacity:.5;cursor:default}#load{background:#5445d9;color:white}#seed{width:105px}
+#badge{border-radius:6px;padding:5px 9px;background:#def6ee;color:#05644e;font-size:13px;font-weight:650}
+#badge.demo{background:#ffedc8;color:#814510}
+#context{overflow-wrap:anywhere}.downloads{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0}
+.downloads a{background:#f2f0ff;color:#4736ae}.downloads a:hover{background:#eae6ff}
+#issues,#error{color:#943b12}#issues{background:#fff6ea;border-radius:10px;padding:12px 16px;margin:12px 0}
+.layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(290px,1fr);gap:16px;align-items:start}
+.scroll{overflow:auto;margin:16px 0 10px;max-height:560px}
+table{border-collapse:collapse;white-space:nowrap;width:100%;text-align:left;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{padding:10px;border-bottom:1px solid #edf0f5}th{position:sticky;top:0;background:#f4f6fa;color:#586580}
+td button{color:#4937c6;padding:3px 6px;border:none;background:transparent}tr{cursor:pointer}tr:hover td,tr.active td{background:#eeeaff}
+pre{font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;padding:14px;background:#f5f7fc;border-radius:10px}
+#mapping{background:#edf9f4;padding:12px;border-radius:9px;color:#125745;margin-top:12px}
+[hidden]{display:none!important}details{margin-top:12px}summary{cursor:pointer;font-weight:600}
+@media(max-width:920px){.layout{grid-template-columns:100%;gap:0}section,form{padding:15px}.scroll{max-height:350px}}
+</style>
+<header><nav><b>Pace English &nbsp; / &nbsp; Event inspector</b><a href="/">Study home</a></nav></header>
+<main>
+<h1>Explore a learner journey</h1>
+<p>Inspect one learner across sessions or generate a repeatable example. Synthetic activity stays out of PostgreSQL.</p>
+<form>
+<label>Data source<select id="origin"><option value="local_manual">Local · manual</option><option value="synthetic">Synthetic · example</option></select></label>
+<label id="manual">Learner<select id="user"></select></label>
+<label class="sim" hidden>Journey<select id="scenario"><option value="full">Complete journey across two visits</option></select></label>
+<label class="sim" hidden>Seed<input type="number" id="seed" min="0" max="999999" required value="42"></label>
+<label class="sim" hidden>Start date · UTC<input type="date" id="start" min="1970-01-01" max="2099-12-31" required value="2025-01-01"></label>
+<button id="load">Refresh history</button>
+</form>
+<p id="error" role="alert"></p>
+<div id="report" hidden>
+<section>
+<div class="line"><h2 id="heading"></h2><span id="badge"></span></div>
+<p id="context"></p>
+<div class="downloads"></div>
+<small>Downloads include the entire loaded snapshot. Table filters only change the preview. Keep CSVs local.</small>
+<details><summary>How the exports differ</summary>
+<p><b>Native</b> keeps local IDs, event sequence, origin, retry and refund links. <b>KT4</b> uses seven columns and excludes session starts and mode selections. <b>KT1</b> uses one row per final answer in a complete submission. The timestamp is submission time. Elapsed time is the full bundle duration repeated for every question. It is a proxy, not individual question time.</p>
+<p>KT filenames carry the source and learner ID. The KT rows use local content IDs. Never join them to historical EdNet answer keys. Row numbers below exclude the header.</p></details>
+<div id="issues" hidden></div>
+</section>
+<div class="layout">
+<section>
+<h2>Event timeline</h2>
+<p>Oldest first · select a row to see its fields and export mapping.</p>
+<div class="tools">
+<label>Session<select id="visit"></select></label>
+<label>Action<select id="kind"></select></label>
+<label>Item or ID<input type="search" id="find" placeholder="q1, b2, attempt ID…"></label>
+</div>
+<div class="scroll"><table><thead><tr><th>Seq</th><th>Time · UTC</th><th>Action</th><th>Item</th><th>Choice</th><th>Position · ms</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+<div class="line"><button id="prev">← Previous</button><small id="page"></small><button id="next">Next →</button></div>
+</section>
+<section><h2>Selected event</h2><div id="mapping"></div><pre></pre></section>
+</div>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s), form=$('form'), size=30;
+let report, offset=0, urls=[], request=0;
+function reset(){
+ request++;$('#report').hidden=true;$('#error').textContent='';
+ urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+ $('#load').disabled=false
+}
+function options(select,entries){
+ select.replaceChildren(...entries.map(([value,name])=>new Option(name,value)))
+}
+function choose(row,tr){
+ document.querySelectorAll('tr.active').forEach(r=>r.classList.remove('active'));
+ tr.classList.add('active');
+ const t=report.trace[row.seq];
+ $('#mapping').textContent=['Native row '+t.native,t.kt4?'KT4 row '+t.kt4:'Outside KT4',
+ t.kt1?'KT1 row '+t.kt1:t.solving_id?'KT1 submission':'No final answer row',
+ t.solving_id?'solving_id '+t.solving_id:null].filter(Boolean).join(' · ');
+ $('pre').textContent=JSON.stringify(row,null,2)
+}
+function display(){
+ const term=$('#find').value.trim().toLowerCase();
+ const rows=report.events.filter(e=>(!$('#visit').value||e.session_id===$('#visit').value)&&
+  (!$('#kind').value||e.action_type===$('#kind').value)&&
+  (!term||[e.item_id,e.attempt_id,e.event_id,e.session_id].some(id=>id?.toLowerCase().includes(term))));
+ $('tbody').replaceChildren();$('.scroll').scrollTop=0;
+ $('#mapping').textContent='No matching events.';$('pre').textContent='';
+ rows.slice(offset,offset+size).forEach((e,i)=>{
+  const tr=$('tbody').insertRow(),b=document.createElement('button');
+  b.textContent=e.seq;tr.insertCell().append(b);
+  for(const value of [new Date(e.timestamp).toISOString().slice(0,-1).replace('T',' '),e.action_type,e.item_id,e.user_answer,e.cursor_time,e.source]){
+   tr.insertCell().textContent=value??'—'
+  }
+  tr.onclick=()=>choose(e,tr);
+  if(!i)choose(e,tr);
+ });
+ $('#prev').disabled=!offset;$('#next').disabled=offset+size>=rows.length;
+ $('#page').textContent=rows.length?(offset+1)+'–'+Math.min(rows.length,offset+size)+' of '+rows.length:'0 events'
+}
+async function load(){
+ reset();const token=request;
+ const origin=$('#origin').value,synthetic=origin==='synthetic';
+ const params=synthetic?{origin,scenario:$('#scenario').value,seed:$('#seed').value,start_ms:$('#start').valueAsNumber}:{origin,user_id:$('#user').value};
+ $('#load').disabled=true;
+ try{
+  const r=await fetch('/inspection?'+new URLSearchParams(params));
+  if(!r.ok)throw Error('Check the learner, seed and start date.');
+  const data=await r.json();if(token!==request)return;
+  report=data;
+  options($('#scenario'),Object.entries(data.scenarios));$('#scenario').value=params.scenario||'full';
+  $('#badge').className=synthetic?'demo':'';
+  $('#badge').textContent=synthetic?'Synthetic · in memory':'Local manual · PostgreSQL';
+  $('#heading').textContent=synthetic?data.scenarios[params.scenario]:$('#user').selectedOptions[0].text;
+  const visits=[...new Set(data.events.map(e=>e.session_id))];
+  $('#context').textContent=visits.length+' sessions · '+data.submissions+' complete submissions · '+data.issues.length+' checks flagged · '+data.user_id;
+  $('.downloads').replaceChildren();
+  for(const [key,csv] of Object.entries(data.files)){
+   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));urls.push(url);
+   const a=document.createElement('a');a.href=url;
+   a.download=['pace',origin,synthetic?params.scenario+'-'+params.seed+'-'+$('#start').value:null,key,data.user_id].filter(Boolean).join('_')+'.csv';
+   a.textContent='↓ '+(key==='native'?'Native':key.toUpperCase())+' CSV · '+data.counts[key]+' rows';
+   $('.downloads').append(a)
+  }
+  $('#issues').hidden=!data.issues.length;
+  $('#issues').replaceChildren(...data.issues.map(v=>{const el=document.createElement('div');el.textContent='#'+v.seq+' · '+v.message;return el}));
+  options($('#visit'),[['','All sessions'],...visits.map((id,i)=>[id,'Visit '+(i+1)+' · '+id.slice(0,6)])]);
+  options($('#kind'),[['','All actions'],...[...new Set(data.events.map(e=>e.action_type))].sort().map(k=>[k,k])]);
+  $('#find').value='';offset=0;display();$('#report').hidden=false;
+ }catch(e){if(token===request)$('#error').textContent=e.message}
+ finally{if(token===request)$('#load').disabled=false}
+}
+$('#prev').onclick=()=>{offset-=size;display()};
+$('#next').onclick=()=>{offset+=size;display()};
+for(const el of [$('#visit'),$('#kind'),$('#find')])el.oninput=()=>{offset=0;display()};
+form.onsubmit=e=>{e.preventDefault();load()};
+$('#origin').onchange=()=>{
+ const sim=$('#origin').value==='synthetic';
+ document.querySelectorAll('.sim').forEach(el=>{el.hidden=!sim;el.firstElementChild.disabled=!sim});
+ $('#manual').hidden=sim;$('#load').textContent=sim?'Generate journey':'Refresh history';
+ if(form.checkValidity())load();else reset()
+};
+$('#user').onchange=()=>load();
+$('#scenario').onchange=()=>{if(form.checkValidity())load();else reset()};
+$('#seed').oninput=$('#start').oninput=reset;
+(async()=>{
+ const r=await fetch('/profiles');
+ options($('#user'),(await r.json()).map(u=>[u.user_id,u.name+' · '+u.user_id.slice(-6)]));
+ const id=new URLSearchParams(location.search).get('user_id')||localStorage.paceUser;
+ if(id&&[...$('#user').options].some(x=>x.value===id))$('#user').value=id;
+ $('#origin').onchange()
+})().catch(()=>$('#error').textContent='Could not load profiles. Refresh to reconnect.')
+</script></html>

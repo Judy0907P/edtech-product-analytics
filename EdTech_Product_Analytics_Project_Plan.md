@@ -1,7 +1,7 @@
 # EdTech Product Analytics Lab
 ## Project plan and working agreement
 
-**Status:** In progress · Historical dashboard available · Pace English through Phase 1F and schema v2
+**Status:** In progress · Historical dashboard available · Pace English through Phase 1G and schema v2
 
 **Purpose:** Guided, incremental portfolio project and learning experience
 
@@ -130,6 +130,8 @@ Build a small but coherent original product. Develop functionality and capture e
 The diagnostic, recommendation, review and monetization flows may use simple deterministic rules in the baseline. Do not introduce adaptive ML before baseline behavior is defined. Media can use original or permissively licensed sample assets. Essential features target data-generation equivalence, not exact historical Santa behavior.
 
 ### 1.1 Event contract · approved v2
+Phase 1G reads one manual profile across sessions or generates one synthetic journey in memory from a scenario, seed and UTC start. Synthetic activity never updates PostgreSQL. Preserve origin in filenames and native rows. Keep the original KT headers and trace each exported row back to the native sequence. KT4 excludes local session and mode actions. KT1 uses the final answers of complete submissions, one solving ID per submission and bundle wall time repeated across its questions. These local projections are separate from historical EdNet. See the [inspector guide](README.md#inspect-and-export-pace-events).
+
 Use the original KT4 column names directly in PostgreSQL and API event responses, in this response order: `timestamp` (Unix milliseconds), `action_type`, `item_id`, `cursor_time`, `source`, `user_answer`, `platform`. Keep `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version` and `seq` for local tracking. Leave inapplicable values null. Phase 1A–1F timestamps use server receipt time. `session_start` and `mode_selected` are local actions. Phase 1B uses one original three-question reading bundle in both modes. Log enter and submit against the bundle ID and respond against the question ID for each selection or change. Keep the same attempt ID throughout. Score only the last choice per question and allow one submission once all three questions are answered. Phase 1C reveals results after submission. Explanation visits use `enter` and `quit` with an explanation ID and the submitted attempt ID. Retrying starts the full bundle with a fresh attempt ID linked by `retry_of`. Both explanation and retry events use `source=review`. Phase 1D records lecture `enter`, `play_video`, `pause_video` and `quit` against lecture IDs with `source=archive`. Listening uses `play_audio` and `pause_audio` on bundle b2 with its attempt and sprint or review source. Only playback events carry `cursor_time` in milliseconds. Phase 1E records `erase_choice` and `undo_erase_choice` with the question ID, affected letter in `user_answer`, attempt source and null cursor. Keep these marks in `attempts.eliminated` independently of the graded selections. Phase 1F records `pay` and `refund` on pass IDs and `enroll_coupon` on a coupon ID. Commercial rows have null platform, source, cursor, answer and attempt, matching inspected KT4 examples. Each successful transition and its local ledger row commit together. Define mappings before adding further actions or exporting KT-style data. Never fabricate local fields for historical imports.
 
 Keep transactional truth (users, items, bundles, attempts, answers, resources, entitlements, mock transactions) distinct from behavioral event logs. Server-authoritative submission and purchase/refund events should be coupled to the successful transaction; client telemetry captures interaction details. Use idempotency keys and validation; events retain original timestamps with ordering and late-event policies. Avoid storing unnecessary keystrokes or sensitive data. Define a sessionization policy separately from a bundle attempt (a bundle solving ID is not automatically a browsing session).
@@ -277,7 +279,7 @@ Read this plan and [the progress summary](docs/progress.md), then inspect the cu
 - [x] Phase 1D — two narrated lectures, a three-question listening exercise and playback tracking.
 - [x] Phase 1E — eliminate and restore answer choices across reading, listening and retry attempts.
 - [x] Phase 1F — simulated pass access, purchases, refunds and coupon redemptions.
-- [ ] Phase 1G — exports, event inspection and reproducible synthetic journeys.
+- [x] Phase 1G — exports, event inspection and reproducible synthetic journeys.
 - [ ] Phase 2 — complete metric documentation, source-specific ingestion and separate local analytics views.
 - [ ] Phase 3: Conduct statistical investigation and evaluate ML baseline/model
 - [ ] Phase 4: Integrate and evaluate AI analyst agent
@@ -286,4 +288,4 @@ Read this plan and [the progress summary](docs/progress.md), then inspect the cu
 
 ## 15. Next decision
 
-Phase 1G awaits owner approval. The proposed next step is exporting and validating local journeys with clear source labels, followed by reproducible synthetic test cases.
+Phase 2 awaits owner approval. Start with a metric definition and source-specific ingestion checks before building local analytics views.

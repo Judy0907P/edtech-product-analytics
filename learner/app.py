@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import timezone
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -6,9 +7,11 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.rows import dict_row
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import AliasChoices, BaseModel, Field
+
+from learner import exports, journeys
 
 ROOT = Path(__file__).parent
 DB = "host=/tmp dbname=pace_learner_lab"
@@ -403,3 +406,33 @@ def transact(action: Commerce):
                       VALUES (%s,%s,%s,%s,%s,COALESCE(%s::timestamptz,now()) + %s::int * interval '24 hours')""",
                    (action.event_id,action.user_id,kind,item,action.refund_of,start,days))
         return membership_state(db,action.user_id,action.session_id)
+
+# The inspector is a separate page so viewing a snapshot never starts a learner session.
+
+@app.get('/inspector')
+def inspector():
+    return FileResponse(ROOT/'inspector.html',headers={'Cache-Control':'no-store'})
+
+@app.get('/inspection')
+def inspection(response: Response, origin: Literal['local_manual','synthetic'],
+               user_id: UUID | None = None, scenario: str = 'full',
+               seed: int = Query(42,ge=0,le=999999),
+               start_ms: int = Query(1735689600000,ge=0,le=4102444800000)):
+    response.headers['Cache-Control']='no-store'
+    if origin=='synthetic':
+        if scenario not in journeys.SCENARIOS or user_id is not None:
+            raise HTTPException(422,'Choose a synthetic scenario without a manual learner.')
+        rows=journeys.generate(scenario,seed,start_ms)
+        user_id=rows[0]['user_id']
+    else:
+        with connect() as db:
+            if not user_id or not db.execute('SELECT 1 FROM learners WHERE user_id=%s',(user_id,)).fetchone():
+                raise HTTPException(404,'Choose a local learner.')
+            rows=db.execute("""SELECT e.*,a.retry_of,t.refund_of FROM events e
+                LEFT JOIN attempts a ON a.attempt_id=e.attempt_id
+                LEFT JOIN pass_transactions t ON t.transaction_id=e.event_id
+                WHERE e.origin='local_manual' AND e.user_id=%s ORDER BY e.seq""",(user_id,)).fetchall()
+            for row in rows:
+                row['received_at_utc']=row['received_at_utc'].astimezone(timezone.utc).isoformat()
+    report=exports.snapshot(rows,BUNDLES,MEDIA)
+    return dict(report,origin=origin,user_id=user_id,scenarios=journeys.SCENARIOS)
