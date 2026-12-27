@@ -1,6 +1,6 @@
 # EdTech Product Analytics Lab · Engineering progress
 
-This record covers the historical dashboard and Pace English through **Phase 1F** at commit `24b53e6`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
+This record covers the historical dashboard and Pace English through **Phase 1G** at commit `5322fd5`. The [project plan](../EdTech_Product_Analytics_Project_Plan.md) governs decisions and future scope. We add progress sections when the owner requests them. The [README](../README.md) covers installation.
 
 ## Where we are
 
@@ -10,16 +10,18 @@ We built the historical dashboard first to learn which actions we needed to capt
 | --- | --- | --- |
 | [Phase 0](#phase-0) | Downloaded and checked five archives, inspected real events and selected sources | Complete the standalone event dictionary and remaining discovery notes |
 | [Phase 1A](#phase-1a) | Switch learners, start sessions, select a mode and inspect saved events | Personas are fictional labels. There is no sign-in or entitlement enforcement |
-| [Event schema v2](#schema-v2) | PostgreSQL and API responses use the seven KT4 names | Native actions and extra metadata still need an export policy |
+| [Event schema v2](#schema-v2) | PostgreSQL and API responses use the seven KT4 names | Use the native CSV to retain local metadata |
+| [Local app database](#local-db) | PostgreSQL stores Pace English profiles, current state and EdNet-like events | Historical EdNet rows stay outside this database |
 | [Phase 1B](#phase-1b) | Answer three questions, revise choices, resume and submit once | Both modes use the same original bundle |
 | [Phase 1C](#phase-1c) | Inspect answers, filter mistakes, open explanations and retry | Retry covers the full bundle. Review is scoped to the current result |
 | [Phase 1D](#phase-1d) | Two narrated videos, a listening bundle, replay and playback positions | Seeking is visible indirectly. We cannot infer uninterrupted viewing |
 | [Phase 1E](#phase-1e) | Eliminate and restore distractors in reading, listening and retries | Marks apply to one question within one attempt |
 | [Phase 1F](#phase-1f) | Simulated subscriptions, refunds, coupon access and premium score history | No prices, real payments or automatic renewals |
+| [Phase 1G](#phase-1g) | Inspect cross-session history, download three CSVs and replay seven synthetic journeys | One learner per snapshot. KT1 time covers the whole bundle |
 | [Phase 2](#phase-2) | Three historical tabs, cohorts, device segmentation and a KT1 benchmark | Local app ingestion, source selection and formal metric documentation |
-| [Later phases](#remaining-work) | Scope recorded in the plan | Phase 1G onward in the app, plus modeling, analyst tools and evaluation |
+| [Later phases](#remaining-work) | Scope recorded in the plan | Local analytics, plus modeling, analyst tools and evaluation |
 
-**How to read the tracking sections.** “EdNet-compatible” describes the KT4 column names and the matching actions we use. Phase 0 and Phase 2 read historical data. Phase 1 writes local events with `origin=local_manual`. The two local session actions are extensions. The matching names alone do not provide a working KT4 export or connect the app to the historical dashboard.
+**How to read the tracking sections.** “EdNet-compatible” describes the KT4 column names and the matching actions we use. Phase 0 and Phase 2 read historical data. Phase 1 writes local events with `origin=local_manual`. The two local session actions are extensions. Phase 1G exports manual history or generates separate examples with `origin=synthetic`. Neither feeds the historical dashboard.
 
 ### How data moves
 
@@ -29,7 +31,7 @@ Historical research
   KT1 + Contents → benchmark by question part → benchmark.json ─┤
                                                             └→ dashboard.html
 Local simulation
-  Browser → FastAPI → PostgreSQL (learners, attempts, events)
+  Browser → FastAPI → PostgreSQL (learners, attempts, events, pass_transactions)
           ← current attempt + latest 20 session events ←
 ```
 
@@ -99,7 +101,7 @@ Local simulation
 
 **New features** — A versioned event table, a migration that compares old and new rows, and an inspector that shows the seven KT4 fields first.
 
-**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1F. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
+**EdNet-compatible tracking** — The API returns one row per action. The table below describes the contract as used through Phase 1G. Empty fields are SQL `NULL` and appear as JSON `null`. A zero media position means the start of a clip.
 
 | KT4 field | Local representation | Example or rule |
 | --- | --- | --- |
@@ -114,6 +116,76 @@ Local simulation
 The API selects those seven fields first. We retain **event_id** for deduplication, **user_id** for ownership, **session_id** for the visit and **attempt_id** for one run through a bundle. **seq** orders stored events, **received_at_utc** retains database timestamp precision, **origin** marks local manual activity and **schema_version** identifies the contract. The attempt table holds retry relationships separately.
 
 **Migration procedure.** [migrate_v1.sql](../learner/migrate_v1.sql) locked the event table and copied the expected transformed values into a temporary table. It applied the schema twice, compared row counts and checked for missing or changed values before committing. All 10 existing events passed the comparison. The millisecond conversion floors fractional milliseconds. This one-time script expects the old column names. Current installations use the normal startup schema.
+
+<a id="local-db"></a>
+## Local app database · Build and store Pace English records
+
+**Goal.** Give the local practice app a PostgreSQL database that can save reliable events and the current app state. The event rows use EdNet-like KT4 names. The database is not a copy of the historical EdNet files.
+
+**Decision.** Compatible with EdNet means the saved actions can be compared with KT4 and later exported in a KT-style shape. It does not mean loading `KT1.zip`–`KT4.zip` into PostgreSQL, and it does not mean using only the historical CSV layout. Historical archives stay in `data/`. Local profiles, attempts and events stay in `pace_learner_lab`.
+
+**Why the first slice already needs this database.** Phase 1A only lets a learner choose a profile, start a session and pick a mode. Those actions still need a server-side record. The browser can draw the page, but PostgreSQL is the official store for who acted, which session is open and which events were saved.
+
+### What the database stores
+
+The event log answers “what happened?” The other tables answer “what is true right now?” A learner can choose A and then C. Both `respond` rows stay in `events`. `attempts.answers` keeps only the latest choice used for scoring.
+
+| Table | What one row stores | Why the app needs it |
+| --- | --- | --- |
+| `learners` | One local profile: UUID, display name and persona label | Event ownership depends on the ID. Names can repeat |
+| `events` | One saved action, with the seven KT4 fields plus local tracking columns | This is the EdNet-like history |
+| `attempts` | One run through a bundle: answers, score, retry link, open explanation and eliminated choices | Refresh, scoring and retry need current state, not only the event list |
+| `pass_transactions` | One simulated purchase, refund or coupon | Premium access and refunds need a ledger tied to the matching event |
+
+The `events` table keeps the KT4 names first: `timestamp`, `action_type`, `item_id`, `cursor_time`, `source`, `user_answer` and `platform`. It also keeps local columns that historical CSVs do not have: `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version` and `seq`. `session_start` and `mode_selected` are local actions. They are stored here and left out of a KT4 export.
+
+### How the database is built
+
+1. **Create the empty database once.** From the repository root, run `createdb -h /tmp pace_learner_lab`. This creates the named PostgreSQL database. It does not create the tables yet.
+2. **Start the app.** [run.sh](../learner/run.sh) launches Uvicorn. FastAPI's `lifespan()` in [app.py](../learner/app.py) connects to `host=/tmp dbname=pace_learner_lab`.
+3. **Apply the schema.** Startup runs [schema.sql](../learner/schema.sql). The file creates missing tables and then applies later upgrades in order: schema v2 names, practice attempts, explanations and retries, media constraints, eliminated choices, and simulated commerce.
+4. **Seed the demo learners.** Startup inserts Maya, Alex, Noah and Sofia with fixed UUIDs. `ON CONFLICT DO NOTHING` leaves existing profiles and saved rows unchanged.
+5. **Upgrade an old v1 database only if needed.** [migrate_v1.sql](../learner/migrate_v1.sql) is the one-time verified rename from `event_type` and `occurred_at_utc` to the KT4 names. Current installations use the normal startup schema.
+
+Restarting the app reapplies `schema.sql`. Because the statements use `IF NOT EXISTS` and guarded upgrades, a restart keeps existing profiles, attempts and events.
+
+### Design order and startup order
+
+The schema is designed before the feature is used. FastAPI does not invent the tables. `schema.sql` already defines them. Startup only applies that file.
+
+This is different from creating every table by hand before writing any backend code. The design still comes first. The running app then applies the current schema when it boots.
+
+`lifespan()` in [app.py](../learner/app.py) does two separate jobs:
+
+1. Run `schema.sql` to create or upgrade tables.
+2. Seed the four demo learners if they are missing.
+
+The seed is only those starter profiles. It is not the database build. `createdb` creates the empty database. `schema.sql` creates the tables. FastAPI runs those table commands and the seed when the server starts.
+
+### How the database grew with each feature
+
+This is one local database, `pace_learner_lab`. It stayed small because Pace English is a local practice lab. Later phases added tables, columns and checks to the same database. They did not create a separate database for each phase.
+
+The `events` table is the continuous record. New features add action types and supporting tables. Earlier event rows stay in place. Each phase saved real local rows so that feature could be tested.
+
+| Phase | What the database gained | What a saved row made testable |
+| --- | --- | --- |
+| 1A | `learners` and `events` | Choose a profile, start a session, select a mode |
+| Schema v2 | KT4-style event column names | Compare a local event with a historical KT4 row |
+| 1B | `attempts` | Save answers, refresh, submit once and keep a score |
+| 1C | Retry and explanation fields | Reopen explanations and start a linked retry |
+| 1D | Media action checks | Store lecture and listening play or pause positions |
+| 1E | `attempts.eliminated` | Cross out and restore choices without changing the scored answer |
+| 1F | `pass_transactions` | Simulate a pass, refund or coupon and keep the matching event |
+
+### What this database does not do
+
+- It does not import historical EdNet learners or events.
+- It does not feed the historical dashboard.
+- It does not store Santa's original questions, videos or payment prices.
+- A local ID such as `q1` belongs to Pace English. Historical Contents must not supply the answer key for that local question.
+
+**Evidence.** [learner/check.py](../learner/check.py) applies `schema.sql` in a rollback-only test schema and checks session ownership, retries, scoring, media, elimination and commerce. The README startup path remains `createdb` once, then `sh learner/run.sh`.
 
 <a id="phase-1b"></a>
 ## Phase 1B · Multi-question practice and reliable scoring
@@ -312,6 +384,60 @@ All four cases leave `source`, `platform`, `user_answer`, `cursor_time` and `att
 
 **Interpretation.** This journey has two purchases, one distinct payer, two refunds and one coupon redemption. A refund does not erase the earlier purchase event. The explicit local refund link allows exact pairing. Historical KT4 can only support approximate pairing by learner, product and time. Neither source supplies actual revenue here.
 
+<a id="phase-1g"></a>
+## Phase 1G · Event inspection, data exports and synthetic learner journeys
+
+**Goal.** Follow a learner action from its stored event to the exact row used for analysis. Explain why counts change when we move from clicks to submitted answers. Commit `5322fd5`.
+
+### New features
+
+- **Full history.** Open **Inspect history & export** from Pace English to see the selected profile across sessions. Filter the preview, page through 30 events at a time and select a row to inspect its JSON and CSV positions.
+- **Three downloads.** Native, KT4 and KT1 use the same loaded snapshot. Filters and pagination change only the preview. Reload the snapshot to include activity recorded since the last load.
+- **Reproducible journeys.** Choose a scenario, seed and UTC start date. These examples run in memory and leave PostgreSQL history, scores and memberships unchanged.
+
+### EdNet-compatible tracking
+
+The inspector reads existing events without adding a learner action for viewing or downloading them. Each file represents one learner and one origin. Keep the filename because it carries the origin and learner ID outside the KT headers. The KT4 field `source` describes the activity context, such as review.
+
+| Download | Columns | Inclusion rule and analytical use |
+| --- | --- | --- |
+| Native | All seven KT4 fields plus `event_id`, `user_id`, `session_id`, `attempt_id`, `received_at_utc`, `origin`, `schema_version`, `seq`, `retry_of`, `refund_of` | Preserve every event, including flagged rows. Use the IDs to reconstruct sessions, retries and exact local refund links. |
+| KT4 | `timestamp`, `action_type`, `item_id`, `cursor_time`, `source`, `user_answer`, `platform` | Keep mapped actions including revisions, eliminations, playback and purchases. Omit `session_start`, `mode_selected`, unmapped actions, repeated event IDs after the first and invalid media positions. |
+| KT1 | `timestamp`, `solving_id`, `question_id`, `user_answer`, `elapsed_time` | Keep the last valid response to each question in a complete submission. Assign one solving ID per accepted submission in this snapshot. Use this file for final answers. |
+
+**Timing limitation.** Each KT1 row shares the submission timestamp and the bundle's elapsed milliseconds from entry to submission. This includes idle time. Count duration once per learner and solving ID within the export. Summing all three rows would triple the time, and individual question times cannot be recovered.
+
+### How we built it
+
+1. **Read one history.** [The inspection endpoint](../learner/app.py) selects manual events by learner in database sequence order and joins attempt and transaction records for retry and refund links. Sequence order keeps events with identical timestamps distinguishable.
+2. **Control the test inputs.** [The journey generator](../learner/journeys.py) derives UUIDs from the scenario, seed and start time. A seeded random generator advances a simulated clock. Repeating the inputs reproduces the same IDs, timestamps and CSV contents.
+3. **Reconstruct attempts.** [The export code](../learner/exports.py) opens a draft on bundle entry and stores the latest response by question. On submit it checks the attempt, session, bundle, question set and timing. A retry gets a separate draft so it cannot overwrite the original answers.
+4. **Expose data quality issues.** The mapper rejects mixed learners or origins. It flags missing session starts, backward timestamps, duplicates, invalid media positions and unsubmitted attempts. An open attempt may still be in progress. A missing submission alone cannot establish abandonment.
+5. **Connect the preview to the files.** [The inspector](../learner/inspector.html) uses a lookup keyed by native sequence number to show one-based data row positions excluding headers. It downloads the CSV strings returned with the preview, so new activity cannot shift those positions mid-inspection.
+
+### Worked example · Trace a revised answer
+
+Run `sh learner/run.sh` if needed. Open the [event inspector](http://127.0.0.1:8765/inspector), select synthetic activity and choose **First visit and answer revision** with seed **42** and **2025-01-01** UTC. Download all three files.
+
+| Event | Native row | KT4 row | KT1 row |
+| --- | --- | --- | --- |
+| Select A on q1 | 6 | 4 | Omitted because the learner changes the answer |
+| Change q1 to C | 7 | 5 | 1, with `solving_id=1` |
+| Submit b1 | 10 | 8 | Finalizes three rows with answers C, B and D |
+
+**Interpretation.** Ten native events become eight KT4 actions after the two local actions drop out. Four response clicks produce three final answers. Counting response clicks as questions completed would overstate engagement.
+
+### Other journeys to verify
+
+| Scenario | What to look for |
+| --- | --- |
+| Leave before submission | The partial response stays in KT4. KT1 contains only the header. |
+| Return seven days later | The same learner starts a second session exactly 604,800,000 milliseconds later. |
+| Review a mistake and retry | Explanation entry and exit precede a fresh attempt linked by `retry_of`. |
+| Interrupt a video and try listening | Compare lecture playback positions with audio events on the listening bundle. |
+| Redeem a coupon, buy and refund | Trace `enroll_coupon`, `pay` and `refund` in KT4. Use native `refund_of` to identify the purchase. |
+| Complete journey across two visits | With the same seed and date, expect 35 native events, 31 KT4 actions and 9 KT1 answers. |
+
 <a id="phase-2"></a>
 ## Phase 2 · Historical analytics delivered ahead of the full platform
 
@@ -412,10 +538,10 @@ Run commands from the repository root. The [setup instructions](../README.md) li
 | Command or check | What it verifies | Evidence |
 | --- | --- | --- |
 | `python3 analytics/benchmark.py` then `python3 analytics/build.py` | Generate the KT1 benchmark and full report using local archives | Completed during dashboard development. The later cached render matched the existing HTML byte for byte |
-| `python3 -B -m unittest discover -s tests` | [Three Python tests](../tests/test_metrics.py) cover final choices, duplicate submits, day boundaries, follow-up, transitions and refund matching | All three passed again during this documentation update. They use local Contents and benchmark files |
+| `python3 -B -m unittest discover -s tests` | [Three Python tests](../tests/test_metrics.py) cover final choices, duplicate submits, day boundaries, follow-up, transitions and refund matching | These three use local Contents and benchmark files. [Four export tests](../tests/test_exports.py) cover reproducibility, row mapping, full journeys and invalid sequences. All seven passed in Phase 1G |
 | `node tests/test_dashboard.js` | [JavaScript checks](../tests/test_dashboard.js) use lightweight DOM substitutes to exercise three tabs across four filters, reconcile cohorts and check distribution totals | All four selections passed again during this update. This is a logic check, not a visual browser test |
-| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1F, including membership and refund checks. Requires PostgreSQL and permission to create a schema |
-| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Passed during Phases 1B–1F. The temporary browser harness is outside the repository |
+| `.venv/bin/python -B -m learner.check` | [Database checks](../learner/check.py) create a temporary test schema, exercise the Python handlers and roll back | Passed through Phase 1G, including manual history reconciliation and synthetic isolation. Requires PostgreSQL and permission to create a schema |
+| Headless Chrome with an isolated test server | Browser navigation, revised answer after refresh, mistake filtering, explanation view and successful retry, plus video seeking and listening playback | Phase 1G also passed source switching, pagination, row tracing and CSV download checks. The temporary browser harness is outside the repository |
 
 ### Inspect a local attempt yourself
 
@@ -456,13 +582,13 @@ The left join retains session and mode events, which have no attempt. The joined
 | `99d82b7` | Added two narrated lessons, listening questions and playback tracking | Link media positions to the correct lecture or bundle and validate them against the clip duration |
 | `18c539a` | Added choice elimination and restoration | Preserve the selected answer and record each change of strategy |
 | `24b53e6` | Added simulated passes, linked refunds and coupons | Test access changes and commercial tracking without real billing |
+| `5322fd5` | Added the inspector, three CSV formats and seven seeded journeys | Trace actions to answers and keep generated activity separate from manual history |
 
 <a id="remaining-work"></a>
 ## Remaining work
 
 These are planned milestones. No implementation or test result is claimed for them.
 
-- **Phase 1G** covers exports and reproducible synthetic journeys.
 - **Phase 2 completion** requires documented metric contracts and a separate path from local events to source-labeled analytics. The current dashboard reads only historical data.
 - **Phase 3** will investigate a product question and compare a predictive model with a baseline.
 - **Phase 4** will add a read-only analyst assistant grounded in verified metrics.
