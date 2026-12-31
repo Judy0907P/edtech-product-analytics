@@ -81,6 +81,30 @@ Local simulation
 
 **EdNet-compatible tracking** — `session_start` and `mode_selected` are local extensions. A session start leaves `source` empty. A mode selection carries `diagnosis` or `sprint`. Both leave `item_id`, `user_answer`, `cursor_time` and `attempt_id` empty. Count a practice start only once the learner enters a bundle.
 
+### Build and run order
+
+Phase 1A is the first working slice. It does not include answering questions. It only proves that a learner can open the app, choose a profile, start a session, pick a mode and inspect the saved events.
+
+Writing `app.py` alone is not enough. Phase 1A needed these files together:
+
+| File | Role in 1A | 1A part in today's file |
+| --- | --- | --- |
+| [schema.sql](../learner/schema.sql) | Create `learners` and `events` | Lines 1–24: `learners`, `events`, and the session index. Lines 26–45 later upgrade that original `events` table to schema v2. Lines 47 onward are later phases |
+| [app.py](../learner/app.py) | FastAPI backend for profiles, sessions and events | Lines 1–91: startup, `/`, `/profiles`, `/events`, and `recent()`. A few imports and extra `recent()` columns were added later. Lines 93 onward are later phases |
+| [index.html](../learner/index.html) | Home page the learner sees | Home markup on lines 73–79, 101–104 and 150–152. Page logic on lines 154–166, 281–298, 311–319 and 441–452 plus 460. Other lines are later phases or later additions inside `openSession()` and `activity()` |
+| [run.sh](../learner/run.sh) | Start Uvicorn so the browser can open the app | The whole file, lines 1–4 |
+| [check.py](../learner/check.py) | Test that sessions and retries work | Lines 1–37: temporary schema, two learners, session start, mode selection, retries and cross-user rejection. Lines 23–27 also check the later schema-v2 event shape. Lines 38 onward are later phases |
+
+The setup and run order is:
+
+1. Create the empty database once with `createdb -h /tmp pace_learner_lab`.
+2. Write `schema.sql`, `app.py` and `index.html`.
+3. Start the app with `sh learner/run.sh`.
+4. FastAPI applies `schema.sql` and seeds Maya, Alex, Noah and Sofia if they are missing.
+5. Open [Pace English](http://127.0.0.1:8765/) and test the 1A flow.
+
+Today's `app.py` is larger than 1A. Later phases added practice, explanations, media, elimination, commerce and export to the same file. 1A is only the identity, session and mode-selection part.
+
 | Step | How it works | Why it matters |
 | --- | --- | --- |
 | 1. Start the app | [run.sh](../learner/run.sh) launches Uvicorn on `127.0.0.1:8765`. FastAPI's `lifespan()` applies [schema.sql](../learner/schema.sql) and seeds four stable UUIDs with conflict handling | Restarting the app keeps the existing profiles and data |
